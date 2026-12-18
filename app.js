@@ -1056,12 +1056,22 @@ function fmtCiPct(ci) {
   return "";
 }
 
+function isWeeklyTotalCalibration(c) {
+  const wt = String(c.window_type || "").toLowerCase();
+  const pool = String(c.pool || "").toLowerCase();
+  const bid = String(c.bucket_id || "").toLowerCase();
+  if (wt !== "weekly" && wt !== "budget_weekly_usd") return false;
+  if (pool === "3p" || pool === "fable") return false;
+  if (bid.includes("3p") || bid.includes("fable") || bid.includes("5h")) return false;
+  return true;
+}
+
 function renderCalibrationCards(activePairs = null) {
   const container = document.getElementById("calibration-cards");
   const cals = state.data?.calibrations || [];
   const winKey = state.calWindow; // 7d | all
 
-  const filtered = cals.filter((c) => matchesQuotaEntity(c.vendor, c.account, activePairs));
+  const filtered = cals.filter((c) => isWeeklyTotalCalibration(c) && matchesQuotaEntity(c.vendor, c.account, activePairs));
 
   if (filtered.length === 0) {
     container.innerHTML = `<div class="empty-state-box">当前筛选条件下暂无额度标定与归因数据。</div>`;
