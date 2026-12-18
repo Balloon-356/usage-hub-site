@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>usage-hub · 三家统一用量与额度监控台</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    window.__ECHARTS_FAILED__ = false;
+  </script>
+  <script
+    src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"
+    onerror="window.__ECHARTS_FAILED__ = true;"
+  ></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">UH</div>
+          <div>
+            <div class="brand-title-row">
+              <h1 class="brand-title">usage-hub</h1>
+              <span class="brand-subtitle">Claude · Codex · Antigravity 统一监控台</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-meta">
+          <span id="source-badge" class="pill pill-muted">数据源检测中</span>
+          <span id="freshness-badge" class="pill pill-muted">加载中</span>
+          <span id="generated-at" class="mono-text muted-text">更新时间: —</span>
+          <button id="btn-refresh" class="btn btn-primary" type="button" title="从源站直连拉取最新 data.json">
+            <span class="btn-icon" aria-hidden="true">↻</span>
+            <span class="btn-label">立即刷新</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Sticky Global Multi-Dimensional Filter Bar -->
+    <section id="filter-bar" class="filter-bar" aria-label="全局多维筛选">
+      <div class="filter-bar-inner">
+        <!-- Row 1: Time + Subagent + Custom Provider + Reset -->
+        <div class="filter-row">
+          <div class="filter-group">
+            <span class="filter-label">时间范围</span>
+            <div class="seg-group" id="time-presets" role="group" aria-label="时间快捷选择">
+              <button type="button" class="seg-btn" data-preset="24h">24h</button>
+              <button type="button" class="seg-btn" data-preset="3d">3天</button>
+              <button type="button" class="seg-btn active" data-preset="7d">7天</button>
+              <button type="button" class="seg-btn" data-preset="14d">14天</button>
+              <button type="button" class="seg-btn" data-preset="30d">30天</button>
+              <button type="button" class="seg-btn" data-preset="all">全部</button>
+            </div>
+            <div class="date-range">
+              <input id="date-start" type="date" class="date-input" aria-label="开始日期" />
+              <span class="muted-text">至</span>
+              <input id="date-end" type="date" class="date-input" aria-label="结束日期" />
+            </div>
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">主/子 Agent</span>
+            <div class="seg-group" id="subagent-mode" role="group" aria-label="主子 Agent 筛选">
+              <button type="button" class="seg-btn active" data-mode="all">全部（合并主子）</button>
+              <button type="button" class="seg-btn" data-mode="main">仅主 Agent</button>
+              <button type="button" class="seg-btn" data-mode="sub">仅子 Agent</button>
+            </div>
+          </div>
+
+          <div class="filter-group filter-group-right">
+            <label class="toggle-check" title="是否包含如 custom:deepseek 等第三方自定义 Provider">
+              <input type="checkbox" id="toggle-custom" checked />
+              <span>包含自定义 Provider</span>
+            </label>
+            <button id="btn-reset-filters" class="btn btn-ghost" type="button">重置筛选</button>
+          </div>
+        </div>
+
+        <!-- Row 2: Vendors + Accounts + Hosts + Projects -->
+        <div class="filter-row filter-row-secondary">
+          <div class="filter-group">
+            <span class="filter-label">厂商</span>
+            <div class="chip-group" id="vendor-chips" role="group" aria-label="厂商多选"></div>
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">账号</span>
+            <div class="chip-group" id="account-chips" role="group" aria-label="账号多选"></div>
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">宿主机</span>
+            <div class="chip-group" id="host-chips" role="group" aria-label="宿主机多选"></div>
+          </div>
+
+          <div class="filter-group project-dropdown-wrap">
+            <span class="filter-label">项目</span>
+            <div class="dropdown" id="project-dropdown">
+              <button type="button" id="project-dropdown-btn" class="dropdown-trigger" aria-expanded="false">
+                <span id="project-dropdown-label">全部项目</span>
+                <span class="caret" aria-hidden="true">▾</span>
+              </button>
+              <div id="project-dropdown-panel" class="dropdown-panel hidden">
+                <div class="dropdown-search-row">
+                  <input id="project-search" type="search" class="dropdown-search" placeholder="搜索项目名…" />
+                  <button type="button" id="project-clear-btn" class="btn-mini">清空</button>
+                </div>
+                <div id="project-options" class="dropdown-options"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="filter-summary mono-text" id="filter-summary">
+            —
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- View Tabs -->
+    <nav class="tab-bar" aria-label="看板视图切换">
+      <div class="tab-bar-inner">
+        <button type="button" class="tab-btn active" data-tab="overview">1. 实时额度与总览</button>
+        <button type="button" class="tab-btn" data-tab="models">2. 精细化模型账本</button>
+        <button type="button" class="tab-btn" data-tab="subagents">3. 子 Agent 专项剖析</button>
+        <button type="button" class="tab-btn" data-tab="projects">4. 项目与会话排行</button>
+      </div>
+    </nav>
+
+    <!-- Global Status / Error Banner -->
+    <div id="global-banner" class="global-banner hidden" role="status"></div>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- ==================== TAB 1: OVERVIEW ==================== -->
+      <section id="view-overview" class="view-panel active" data-tab-panel="overview">
+        <!-- KPI Summary Row -->
+        <div class="section-header">
+          <h2>当前筛选消耗总览</h2>
+          <span class="section-note" id="overview-window-note">基于 OLAP Cube 实时切片计算（时区：Asia/Shanghai）</span>
+        </div>
+        <div class="kpi-grid kpi-grid-5" id="overview-kpis"></div>
+
+        <!-- Dual Charts Row -->
+        <div class="grid-2 charts-row">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">等效 API 费用趋势</h3>
+                <p class="card-subtitle" id="cost-trend-subtitle">按天堆叠</p>
+              </div>
+              <div class="seg-group seg-group-sm" id="trend-stack-by" role="group" aria-label="堆叠维度">
+                <button type="button" class="seg-btn active" data-stack="vendor">厂商</button>
+                <button type="button" class="seg-btn" data-stack="account">账号</button>
+                <button type="button" class="seg-btn" data-stack="model">模型族</button>
+                <button type="button" class="seg-btn" data-stack="subagent">主/子</button>
+              </div>
+            </div>
+            <div id="chart-cost-trend" class="chart-box"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">额度百分比历史曲线</h3>
+                <p class="card-subtitle">已用百分比（0–100%）随时间变化</p>
+              </div>
+              <div class="dropdown" id="bucket-dropdown">
+                <button type="button" id="bucket-dropdown-btn" class="dropdown-trigger dropdown-trigger-sm" aria-expanded="false">
+                  <span id="bucket-dropdown-label">选择额度桶</span>
+                  <span class="caret" aria-hidden="true">▾</span>
+                </button>
+                <div id="bucket-dropdown-panel" class="dropdown-panel dropdown-panel-right hidden">
+                  <div class="dropdown-search-row">
+                    <button type="button" id="bucket-select-all" class="btn-mini">全选</button>
+                    <button type="button" id="bucket-clear-all" class="btn-mini">清空</button>
+                  </div>
+                  <div id="bucket-options" class="dropdown-options"></div>
+                </div>
+              </div>
+            </div>
+            <div id="chart-quota-history" class="chart-box"></div>
+          </article>
+        </div>
+
+        <!-- Real-time Quotas Section -->
+        <div class="section-header">
+          <h2>三家实时额度状态</h2>
+          <span class="section-note">来源：官方 CLI · StatusLine · 会话被动日志 · 历史导入（受顶部厂商/账号筛选联动）</span>
+        </div>
+        <div class="quota-cards-grid" id="quota-cards"></div>
+
+        <!-- Calibration & Attribution Section -->
+        <div class="section-header">
+          <h2>全量额度标定与本机 / 外机归因</h2>
+          <div class="section-controls">
+            <span class="section-note">区分<strong>实测值</strong>（本机消耗 / 网关减法 / 纯外机时段）与<strong>统计估算值</strong>（IRLS + HC2 95% CI）</span>
+            <div class="seg-group seg-group-sm" id="cal-window-toggle" role="group" aria-label="归因窗口">
+              <button type="button" class="seg-btn active" data-cal-win="7d">近 7 天</button>
+              <button type="button" class="seg-btn" data-cal-win="all">全历史</button>
+            </div>
+          </div>
+        </div>
+        <div class="calibration-grid" id="calibration-cards"></div>
+      </section>
+
+      <!-- ==================== TAB 2: MODEL LEDGER ==================== -->
+      <section id="view-models" class="view-panel" data-tab-panel="models">
+        <div class="section-header">
+          <h2>精细化模型账本</h2>
+          <span class="section-note" id="models-summary-note">按模型族归并思考强度与主/子明细；点击任意行展开细粒度拆解</span>
+        </div>
+        <div class="card table-card">
+          <div class="table-toolbar">
+            <input id="model-search" type="search" class="table-search" placeholder="过滤模型族名称…" />
+            <span class="muted-text mono-text" id="model-count-label">0 个模型族</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table" id="model-ledger-table">
+              <thead>
+                <tr>
+                  <th class="col-expand" aria-label="展开"></th>
+                  <th class="sortable" data-sort="family">模型族 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="inpPrice">单价 (入/缓读/出 $/1M) <span class="sort-ind"></span></th>
+                  <th>思考强度分布</th>
+                  <th class="sortable num" data-sort="req">调用数 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="sess">会话数 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="subPct">主/子费用占比 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="inp">未缓存输入 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="cr">缓存读 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="cw">缓存写 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="out">输出 Token <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="cost">等效 API 费用 <span class="sort-ind"></span></th>
+                  <th class="sortable" data-sort="status">定价状态 <span class="sort-ind"></span></th>
+                </tr>
+              </thead>
+              <tbody id="model-ledger-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: SUBAGENT ANALYSIS ==================== -->
+      <section id="view-subagents" class="view-panel" data-tab-panel="subagents">
+        <div id="subagent-mode-warning" class="inline-alert hidden"></div>
+
+        <div class="section-header">
+          <h2>子 Agent 专项剖析</h2>
+          <span class="section-note">评估主/子 Agent 费用结构、重模型误继承（高配低用）与降级优化空间</span>
+        </div>
+
+        <div class="kpi-grid kpi-grid-4" id="subagent-kpis"></div>
+
+        <div class="grid-2 charts-row">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">主 vs 子 Agent 费用对比</h3>
+                <p class="card-subtitle">水平堆叠对比（USD）</p>
+              </div>
+              <div class="seg-group seg-group-sm" id="sub-compare-dim" role="group" aria-label="对比维度">
+                <button type="button" class="seg-btn active" data-dim="vendor">按厂商</button>
+                <button type="button" class="seg-btn" data-dim="model">按 Top 模型</button>
+              </div>
+            </div>
+            <div id="chart-subagent-compare" class="chart-box"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">子 Agent 模型分布与单次均价</h3>
+                <p class="card-subtitle">左：模型族费用占比 · 右：单次调用均价（USD/次）</p>
+              </div>
+            </div>
+            <div class="split-chart-pair">
+              <div id="chart-subagent-pie" class="chart-box chart-box-sm"></div>
+              <div id="chart-subagent-avg" class="chart-box chart-box-sm"></div>
+            </div>
+          </article>
+        </div>
+
+        <div class="card table-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">子 Agent 按模型明细表</h3>
+              <p class="card-subtitle">降级参考依据 <code>pricing.downgrade_targets</code> 按实际 Token 成分重算</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table" id="subagent-table">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="family">模型族 <span class="sort-ind"></span></th>
+                  <th class="sortable" data-sort="vendor">厂商 <span class="sort-ind"></span></th>
+                  <th class="sortable" data-sort="heavy">是否重模型 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="req">子调用数 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="tok">Token 总量 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="cost">子 Agent 总费用 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="avgCost">单次均价 <span class="sort-ind"></span></th>
+                  <th>降级参考模型</th>
+                  <th class="sortable num" data-sort="savings">降级预计可省 <span class="sort-ind"></span></th>
+                </tr>
+              </thead>
+              <tbody id="subagent-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: PROJECTS & SESSIONS ==================== -->
+      <section id="view-projects" class="view-panel" data-tab-panel="projects">
+        <div class="section-header">
+          <h2>按项目消耗排行</h2>
+          <span class="section-note">基于 OLAP Cube 实时聚合；点击项目名可一键加入 / 切换顶部项目筛选</span>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-scroll">
+            <table class="data-table" id="project-table">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="project">项目名 <span class="sort-ind"></span></th>
+                  <th>宿主机</th>
+                  <th>涉及厂商</th>
+                  <th class="sortable num" data-sort="req">调用数 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="sess">会话数 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="subPct">主/子费用占比 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="tok">总 Token <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="cost">等效 API 费用 <span class="sort-ind"></span></th>
+                </tr>
+              </thead>
+              <tbody id="project-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="section-header" style="margin-top: 24px;">
+          <h2>Top 高消耗会话榜</h2>
+          <span class="section-note" id="sessions-note">展示全库 Top 200 高消耗脱敏会话中匹配当前筛选的记录；点击任意行展开主/子 × 模型明细</span>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-toolbar">
+            <input id="session-search" type="search" class="table-search" placeholder="搜索会话 ID (s_...) 或项目名…" />
+            <span class="muted-text mono-text" id="session-count-label">0 条会话</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table" id="session-table">
+              <thead>
+                <tr>
+                  <th class="col-expand" aria-label="展开"></th>
+                  <th>脱敏会话号</th>
+                  <th class="sortable" data-sort="ts_end">时间段 (Asia/Shanghai) <span class="sort-ind"></span></th>
+                  <th class="sortable" data-sort="project">项目 <span class="sort-ind"></span></th>
+                  <th>厂商 / 账号</th>
+                  <th>宿主机</th>
+                  <th class="sortable num" data-sort="req_total">总调用 / 子调用 <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="tok_total">总 Token <span class="sort-ind"></span></th>
+                  <th class="sortable num" data-sort="cost_total">总费用 / 子占比 <span class="sort-ind"></span></th>
+                </tr>
+              </thead>
+              <tbody id="session-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
