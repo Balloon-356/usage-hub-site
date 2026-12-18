@@ -224,6 +224,13 @@
         <div class="card table-card">
           <div class="table-toolbar">
             <input id="model-search" type="search" class="table-search" placeholder="过滤模型族名称…" />
+            <div class="price-legend" title="颜色表示价位（从贵到便宜：红→橙→黄→绿）；图形区分商家（● Claude · ▤ Gemini · ◆ OpenAI · ◎ 自定义）">
+              <span class="price-legend-item"><span class="model-swatch model-swatch-anthropic" style="background:#be123c"></span>红 ≥$40</span>
+              <span class="price-legend-item"><span class="model-swatch model-swatch-anthropic" style="background:#ea580c"></span>橙 $15–40</span>
+              <span class="price-legend-item"><span class="model-swatch model-swatch-anthropic" style="background:#eab308"></span>黄 $5–15</span>
+              <span class="price-legend-item"><span class="model-swatch model-swatch-anthropic" style="background:#16a34a"></span>绿 &lt;$5</span>
+              <span class="muted-text">| ● Claude · ▤ Gemini · ◆ OpenAI</span>
+            </div>
             <span class="muted-text mono-text" id="model-count-label">0 个模型族</span>
           </div>
           <div class="table-scroll">

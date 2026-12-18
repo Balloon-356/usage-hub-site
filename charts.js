@@ -22,6 +22,139 @@ const VENDOR_COLORS = {
   codex: "#059669",
 };
 
+// Price-tiered semantic palette: Expensive -> Cheap (Red -> Orange -> Yellow -> Green)
+// Within each color band, different model providers use subtle hue/shade shifts + subtle decals.
+const MODEL_TIER_PALETTES = {
+  red: {
+    anthropic: ["#be123c", "#9f1239", "#e11d48"],
+    google: ["#f43f5e", "#e11d48", "#fb7185"],
+    openai: ["#dc2626", "#b91c1c", "#ef4444"],
+    deepseek: ["#b91c1c", "#dc2626"],
+    other: ["#dc2626", "#be123c"],
+  },
+  orange: {
+    anthropic: ["#c2410c", "#9a3412", "#ea580c"],
+    google: ["#f97316", "#ea580c", "#fb923c"],
+    openai: ["#d97706", "#b45309", "#ea580c"],
+    deepseek: ["#ea580c", "#f97316"],
+    other: ["#ea580c", "#f97316"],
+  },
+  yellow: {
+    anthropic: ["#ca8a04", "#a16207", "#eab308"],
+    google: ["#eab308", "#d97706", "#ca8a04"],
+    openai: ["#f59e0b", "#d97706", "#eab308"],
+    deepseek: ["#ca8a04", "#eab308"],
+    other: ["#eab308", "#ca8a04"],
+  },
+  green: {
+    anthropic: ["#059669", "#047857", "#10b981"],
+    google: ["#16a34a", "#15803d", "#22c55e"],
+    openai: ["#0d9488", "#0f766e", "#14b8a6"],
+    deepseek: ["#65a30d", "#4d7c0f", "#84cc16"],
+    other: ["#16a34a", "#059669"],
+  },
+  gray: {
+    anthropic: ["#64748b"],
+    google: ["#64748b"],
+    openai: ["#64748b"],
+    deepseek: ["#64748b"],
+    other: ["#64748b"],
+  },
+};
+
+const BAND_META = {
+  red: { label: "旗舰 · 极贵", shortLabel: "极贵", cls: "tier-red", order: 0 },
+  orange: { label: "重型 · 较贵", shortLabel: "较贵", cls: "tier-orange", order: 1 },
+  yellow: { label: "均衡 · 中档", shortLabel: "中档", cls: "tier-yellow", order: 2 },
+  green: { label: "轻量 · 便宜", shortLabel: "便宜", cls: "tier-green", order: 3 },
+  gray: { label: "无公开价", shortLabel: "未定价", cls: "tier-gray", order: 4 },
+};
+
+function hashStr(str) {
+  let h = 2166136261;
+  const s = String(str || "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function inferModelProvider(family, priceSpec, vendorHint = "") {
+  const pv = String(priceSpec?.vendor || "").toLowerCase();
+  if (pv === "anthropic" || pv === "google" || pv === "openai" || pv === "deepseek") return pv;
+  const fam = String(family || "").toLowerCase();
+  if (fam.startsWith("claude")) return "anthropic";
+  if (fam.startsWith("gemini") || fam.startsWith("orchestrator")) return "google";
+  if (fam.startsWith("deepseek")) return "deepseek";
+  if (fam.startsWith("gpt") || fam.startsWith("o3") || fam.startsWith("o4") || fam.startsWith("codex")) return "openai";
+  const vh = String(vendorHint || "").toLowerCase();
+  if (vh === "claude") return "anthropic";
+  if (vh === "antigravity") return "google";
+  if (vh === "codex") return "openai";
+  return "other";
+}
+
+function providerDecal(provider) {
+  if (provider === "google") {
+    return {
+      symbol: "rect",
+      dashArrayX: [1, 0],
+      dashArrayY: [2, 5],
+      rotation: Math.PI / 4,
+      color: "rgba(255, 255, 255, 0.24)",
+    };
+  }
+  if (provider === "openai") {
+    return {
+      symbol: "circle",
+      symbolSize: 0.45,
+      dashArrayX: [1, 4],
+      dashArrayY: [1, 4],
+      color: "rgba(255, 255, 255, 0.28)",
+    };
+  }
+  if (provider === "deepseek") {
+    return {
+      symbol: "rect",
+      dashArrayX: [1, 0],
+      dashArrayY: [2, 5],
+      rotation: -Math.PI / 4,
+      color: "rgba(255, 255, 255, 0.26)",
+    };
+  }
+  return undefined; // anthropic: solid fill
+}
+
+export function getModelVisual(family, priceSpec, vendorHint = "") {
+  const provider = inferModelProvider(family, priceSpec, vendorHint);
+  const out = priceSpec?.out != null ? Number(priceSpec.out) : null;
+  const inp = priceSpec?.inp != null ? Number(priceSpec.inp) : null;
+  const effOut = out != null ? out : inp != null ? inp * 5 : null;
+
+  let band = "gray";
+  if (effOut != null) {
+    if (effOut >= 40) band = "red";
+    else if (effOut >= 15) band = "orange";
+    else if (effOut >= 5) band = "yellow";
+    else band = "green";
+  }
+
+  const shades = MODEL_TIER_PALETTES[band][provider] || MODEL_TIER_PALETTES[band].other;
+  const color = shades[hashStr(family) % shades.length];
+  const meta = BAND_META[band];
+  return {
+    band,
+    provider,
+    color,
+    decal: providerDecal(provider),
+    label: meta.label,
+    shortLabel: meta.shortLabel,
+    cls: meta.cls,
+    order: meta.order,
+  };
+}
+
 const LIGHT_TOOLTIP_STYLE = {
   backgroundColor: "#ffffff",
   borderColor: "#cbd5e1",
@@ -187,6 +320,7 @@ export function renderCostTrendChart(container, payload) {
       barMaxWidth: 30,
       itemStyle: {
         color: s.color || VENDOR_COLORS[s.key] || PALETTE[idx % PALETTE.length],
+        ...(s.decal ? { decal: s.decal } : {}),
         borderRadius: [2, 2, 0, 0],
       },
       data: s.data,
@@ -365,11 +499,24 @@ export function renderSubagentPieChart(container, modelRows) {
   if (!chart) return;
 
   const sorted = [...valid].sort((a, b) => b.cost - a.cost);
-  const top = sorted.slice(0, 6);
-  const restCost = sorted.slice(6).reduce((acc, r) => acc + r.cost, 0);
-  const pieData = top.map((r) => ({ name: r.family, value: Number(r.cost.toFixed(4)) }));
+  const top = sorted.slice(0, 7);
+  const restCost = sorted.slice(7).reduce((acc, r) => acc + r.cost, 0);
+  const pieData = top.map((r) => ({
+    name: r.family,
+    value: Number(r.cost.toFixed(4)),
+    itemStyle: {
+      ...(r.color ? { color: r.color } : {}),
+      ...(r.decal ? { decal: r.decal } : {}),
+      borderColor: "#ffffff",
+      borderWidth: 2,
+    },
+  }));
   if (restCost > 0) {
-    pieData.push({ name: "其他模型", value: Number(restCost.toFixed(4)) });
+    pieData.push({
+      name: "其他模型",
+      value: Number(restCost.toFixed(4)),
+      itemStyle: { color: "#94a3b8", borderColor: "#ffffff", borderWidth: 2 },
+    });
   }
 
   const option = {
@@ -430,7 +577,7 @@ export function renderSubagentAvgChart(container, modelRows) {
         return `<div style="font-weight:700;color:#0f172a;margin-bottom:4px;">${escHtml(item.family)}</div>
           <div>单次均价: ${fmtUsd(item.avgCost)}/次</div>
           <div>子调用数: ${item.req.toLocaleString()}</div>
-          <div>模型层级: ${item.isHeavy ? "重模型" : "常规/轻模型"}</div>`;
+          <div>模型层级: ${escHtml(item.tierLabel || (item.isHeavy ? "重模型" : "常规/轻模型"))}</div>`;
       },
     },
     grid: {
@@ -456,7 +603,11 @@ export function renderSubagentAvgChart(container, modelRows) {
         barMaxWidth: 18,
         data: top.map((r) => ({
           value: Number(r.avgCost.toFixed(4)),
-          itemStyle: { color: r.isHeavy ? "#e11d48" : "#059669", borderRadius: [0, 3, 3, 0] },
+          itemStyle: {
+            color: r.color || (r.isHeavy ? "#e11d48" : "#059669"),
+            ...(r.decal ? { decal: r.decal } : {}),
+            borderRadius: [0, 3, 3, 0],
+          },
         })),
       },
     ],

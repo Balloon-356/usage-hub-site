@@ -215,6 +215,89 @@ code {
   color: var(--custom-purple);
 }
 
+/* Price-tiered model color badges (Red -> Orange -> Yellow -> Green) & provider shape markers */
+.tier-red {
+  background: #ffe4e6;
+  border-color: #fda4af;
+  color: #be123c;
+}
+
+.tier-orange {
+  background: #ffedd5;
+  border-color: #fdba74;
+  color: #c2410c;
+}
+
+.tier-yellow {
+  background: #fef9c3;
+  border-color: #fde047;
+  color: #a16207;
+}
+
+.tier-green {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #15803d;
+}
+
+.tier-gray {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.model-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.model-swatch-anthropic {
+  border-radius: 50%;
+}
+
+.model-swatch-google {
+  border-radius: 2px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.38) 0,
+    rgba(255, 255, 255, 0.38) 2px,
+    transparent 2px,
+    transparent 4px
+  );
+}
+
+.model-swatch-openai {
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.86);
+}
+
+.model-swatch-deepseek {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px #ffffff;
+}
+
+.model-swatch-other {
+  border-radius: 3px;
+}
+
+.price-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.price-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .vendor-badge {
   display: inline-flex;
   align-items: center;
