@@ -150,14 +150,21 @@
           <article class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">等效 API 费用趋势</h3>
+                <h3 class="card-title" id="cost-trend-title">等效 API 费用趋势</h3>
                 <p class="card-subtitle" id="cost-trend-subtitle">按天堆叠</p>
               </div>
-              <div class="seg-group seg-group-sm" id="trend-stack-by" role="group" aria-label="堆叠维度">
-                <button type="button" class="seg-btn active" data-stack="vendor">厂商</button>
-                <button type="button" class="seg-btn" data-stack="account">账号</button>
-                <button type="button" class="seg-btn" data-stack="model">模型族</button>
-                <button type="button" class="seg-btn" data-stack="subagent">主/子</button>
+              <div class="card-header-controls">
+                <div class="seg-group seg-group-sm" id="trend-metric-toggle" role="group" aria-label="统计口径">
+                  <button type="button" class="seg-btn active" data-metric="cost">费用 USD</button>
+                  <button type="button" class="seg-btn" data-metric="tokens">Token 数</button>
+                </div>
+                <div class="seg-group seg-group-sm" id="trend-stack-by" role="group" aria-label="堆叠维度">
+                  <button type="button" class="seg-btn active" data-stack="vendor">厂商</button>
+                  <button type="button" class="seg-btn" data-stack="account">账号</button>
+                  <button type="button" class="seg-btn" data-stack="model">模型族</button>
+                  <button type="button" class="seg-btn" data-stack="subagent">主/子</button>
+                  <button type="button" class="seg-btn" data-stack="toktype">Token 构成</button>
+                </div>
               </div>
             </div>
             <div id="chart-cost-trend" class="chart-box"></div>
@@ -171,9 +178,9 @@
               </div>
               <div class="card-header-controls">
                 <div class="seg-group" id="quota-window-scope" role="group" aria-label="额度窗口类型">
-                  <button type="button" class="seg-btn active" data-qscope="all">全部一起</button>
+                  <button type="button" class="seg-btn active" data-qscope="total">仅周 / 总额度</button>
                   <button type="button" class="seg-btn" data-qscope="5h">仅 5h 额度</button>
-                  <button type="button" class="seg-btn" data-qscope="total">仅周 / 总额度</button>
+                  <button type="button" class="seg-btn" data-qscope="all">全部一起</button>
                 </div>
                 <div class="dropdown" id="bucket-dropdown">
                   <button type="button" id="bucket-dropdown-btn" class="dropdown-trigger dropdown-trigger-sm" aria-expanded="false">

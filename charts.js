@@ -183,6 +183,23 @@ function fmtUsd(val) {
   return `$${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function fmtTokens(val) {
+  const v = Number(val) || 0;
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return Math.round(v).toLocaleString("en-US");
+}
+
+function fmtTokensAxis(val) {
+  const v = Number(val) || 0;
+  if (v === 0) return "0";
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(0)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(0)}K`;
+  return String(Math.round(v));
+}
+
 function fmtShanghai(tsSec, withDate = true) {
   const d = new Date(tsSec * 1000);
   const opts = withDate
@@ -242,14 +259,16 @@ export function resizeAllCharts() {
 }
 
 export function renderCostTrendChart(container, payload) {
-  const { labels, series } = payload || {};
+  const { labels, series, metric = "cost" } = payload || {};
+  const isTokens = metric === "tokens";
   if (!labels || labels.length === 0 || !series || series.length === 0) {
-    showChartEmpty(container, "当前筛选条件下暂无费用趋势数据");
+    showChartEmpty(container, isTokens ? "当前筛选条件下暂无 Token 趋势数据" : "当前筛选条件下暂无费用趋势数据");
     return;
   }
 
   const chart = ensureChart(container);
   if (!chart) return;
+  const fmtVal = isTokens ? fmtTokens : fmtUsd;
 
   const option = {
     backgroundColor: "transparent",
@@ -275,11 +294,11 @@ export function renderCostTrendChart(container, payload) {
           .slice(0, 12)
           .map(
             (r) =>
-              `<div style="display:flex;justify-content:space-between;gap:16px;line-height:1.55;"><span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${r.color};margin-right:7px;"></span>${escHtml(r.name)}</span><span>${fmtUsd(r.val)}</span></div>`
+              `<div style="display:flex;justify-content:space-between;gap:16px;line-height:1.55;"><span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${r.color};margin-right:7px;"></span>${escHtml(r.name)}</span><span>${fmtVal(r.val)}</span></div>`
           )
           .join("");
         const extra = rows.length > 12 ? `<div style="color:#64748b;font-size:12px;">…另有 ${rows.length - 12} 项</div>` : "";
-        return `<div style="font-weight:700;margin-bottom:6px;border-bottom:1px solid #e2e8f0;padding-bottom:5px;color:#0f172a;">${title} · 合计 ${fmtUsd(total)}</div>${lines}${extra}`;
+        return `<div style="font-weight:700;margin-bottom:6px;border-bottom:1px solid #e2e8f0;padding-bottom:5px;color:#0f172a;">${title} · 合计 ${fmtVal(total)}</div>${lines}${extra}`;
       },
     },
     legend: {
@@ -292,7 +311,7 @@ export function renderCostTrendChart(container, payload) {
       itemHeight: 9,
     },
     grid: {
-      left: 58,
+      left: 62,
       right: 16,
       top: 40,
       bottom: 32,
@@ -310,7 +329,7 @@ export function renderCostTrendChart(container, payload) {
         color: AXIS_LABEL_COLOR,
         fontSize: 12,
         fontFamily: "JetBrains Mono, monospace",
-        formatter: (v) => `$${v}`,
+        formatter: isTokens ? fmtTokensAxis : (v) => `$${v}`,
       },
     },
     series: series.map((s, idx) => ({
