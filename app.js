@@ -608,7 +608,7 @@ function renderProjectDropdownOptions() {
   const listEl = document.getElementById("project-options");
   const filtered = projects.filter((p) => !q || String(p).toLowerCase().includes(q));
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="muted-text" style="padding:8px;font-size:11.5px;">无匹配项目</div>`;
+    listEl.innerHTML = `<div class="muted-text" style="padding:10px;font-size:13px;">无匹配项目</div>`;
     return;
   }
   listEl.innerHTML = filtered
@@ -636,7 +636,7 @@ function renderBucketDropdownOptions(availableKeys) {
         : `已选 ${visibleSelected.length}/${availableKeys.length} 桶`;
 
   if (availableKeys.length === 0) {
-    listEl.innerHTML = `<div class="muted-text" style="padding:8px;font-size:11.5px;">当前筛选下无额度序列</div>`;
+    listEl.innerHTML = `<div class="muted-text" style="padding:10px;font-size:13px;">当前筛选下无额度序列</div>`;
     return;
   }
 
@@ -804,7 +804,7 @@ function renderOverview(rows, bounds) {
   const trendSeries = finalSeriesKeys.map((sk) => ({
     key: sk,
     name: state.trendStackBy === "vendor" ? VENDOR_LABELS[sk] || sk : sk,
-    color: sk === "子 Agent" ? "#818cf8" : sk === "主 Agent" ? "#38bdf8" : undefined,
+    color: sk === "子 Agent" ? "#4f46e5" : sk === "主 Agent" ? "#0284c7" : undefined,
     data: timeKeys.map((tk) => Number((bucketMap.get(tk)?.get(sk) || 0).toFixed(4))),
   }));
 
@@ -813,7 +813,7 @@ function renderOverview(rows, bounds) {
     trendSeries.push({
       key: "__other__",
       name: "其他模型",
-      color: "#64748b",
+      color: "#94a3b8",
       data: timeKeys.map((tk) => {
         let sum = 0;
         for (const [k, v] of bucketMap.get(tk).entries()) {
@@ -1069,7 +1069,7 @@ function renderCalibrationCards() {
 
           <div class="cal-headline">
             <span class="muted-text">标定 100% 额度 ≈</span>
-            <strong class="mono-text" style="font-size:12px;">${rateText}</strong>
+            <strong class="mono-text" style="font-size:14px;">${rateText}</strong>
           </div>
 
           <div class="cal-metrics-grid">

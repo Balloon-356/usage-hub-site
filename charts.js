@@ -1,26 +1,39 @@
-// ECharts 5 wrapper for usage-hub desktop dashboard
+// ECharts 5 wrapper for usage-hub desktop dashboard (Light Theme)
 
 const chartInstances = new Map();
 const chartObservers = new Map();
 
 const PALETTE = [
-  "#38bdf8",
-  "#fb923c",
-  "#34d399",
-  "#818cf8",
-  "#fbbf24",
-  "#fb7185",
-  "#a78bfa",
-  "#2dd4bf",
-  "#f472b6",
-  "#94a3b8",
+  "#0284c7",
+  "#ea580c",
+  "#059669",
+  "#4f46e5",
+  "#d97706",
+  "#e11d48",
+  "#7c3aed",
+  "#0d9488",
+  "#db2777",
+  "#64748b",
 ];
 
 const VENDOR_COLORS = {
-  antigravity: "#38bdf8",
-  claude: "#fb923c",
-  codex: "#34d399",
+  antigravity: "#0284c7",
+  claude: "#ea580c",
+  codex: "#059669",
 };
+
+const LIGHT_TOOLTIP_STYLE = {
+  backgroundColor: "#ffffff",
+  borderColor: "#cbd5e1",
+  borderWidth: 1,
+  extraCssText: "box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); border-radius: 8px;",
+  textStyle: { color: "#0f172a", fontSize: 13, fontFamily: "JetBrains Mono, monospace" },
+};
+
+const AXIS_LINE_COLOR = "#cbd5e1";
+const SPLIT_LINE_COLOR = "#e2e8f0";
+const AXIS_LABEL_COLOR = "#475569";
+const CATEGORY_LABEL_COLOR = "#1e293b";
 
 function escHtml(str) {
   return String(str ?? "")
@@ -111,10 +124,7 @@ export function renderCostTrendChart(container, payload) {
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
-      backgroundColor: "#0f172a",
-      borderColor: "rgba(148,163,184,0.28)",
-      borderWidth: 1,
-      textStyle: { color: "#f1f5f9", fontSize: 12, fontFamily: "JetBrains Mono, monospace" },
+      ...LIGHT_TOOLTIP_STYLE,
       formatter(params) {
         if (!params || !params.length) return "";
         const title = escHtml(params[0].axisValueLabel || "");
@@ -132,40 +142,40 @@ export function renderCostTrendChart(container, payload) {
           .slice(0, 12)
           .map(
             (r) =>
-              `<div style="display:flex;justify-content:space-between;gap:14px;"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${r.color};margin-right:6px;"></span>${escHtml(r.name)}</span><span>${fmtUsd(r.val)}</span></div>`
+              `<div style="display:flex;justify-content:space-between;gap:16px;line-height:1.55;"><span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${r.color};margin-right:7px;"></span>${escHtml(r.name)}</span><span>${fmtUsd(r.val)}</span></div>`
           )
           .join("");
-        const extra = rows.length > 12 ? `<div style="color:#94a3b8;font-size:11px;">…另有 ${rows.length - 12} 项</div>` : "";
-        return `<div style="font-weight:600;margin-bottom:5px;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:4px;">${title} · 合计 ${fmtUsd(total)}</div>${lines}${extra}`;
+        const extra = rows.length > 12 ? `<div style="color:#64748b;font-size:12px;">…另有 ${rows.length - 12} 项</div>` : "";
+        return `<div style="font-weight:700;margin-bottom:6px;border-bottom:1px solid #e2e8f0;padding-bottom:5px;color:#0f172a;">${title} · 合计 ${fmtUsd(total)}</div>${lines}${extra}`;
       },
     },
     legend: {
       type: "scroll",
       top: 0,
-      textStyle: { color: "#94a3b8", fontSize: 11 },
-      pageTextStyle: { color: "#94a3b8" },
+      textStyle: { color: AXIS_LABEL_COLOR, fontSize: 12.5 },
+      pageTextStyle: { color: AXIS_LABEL_COLOR },
       icon: "roundRect",
-      itemWidth: 10,
-      itemHeight: 8,
+      itemWidth: 12,
+      itemHeight: 9,
     },
     grid: {
-      left: 52,
-      right: 14,
-      top: 34,
-      bottom: 28,
+      left: 58,
+      right: 16,
+      top: 40,
+      bottom: 32,
     },
     xAxis: {
       type: "category",
       data: labels,
-      axisLine: { lineStyle: { color: "rgba(148,163,184,0.2)" } },
-      axisLabel: { color: "#94a3b8", fontSize: 11, fontFamily: "JetBrains Mono, monospace" },
+      axisLine: { lineStyle: { color: AXIS_LINE_COLOR } },
+      axisLabel: { color: AXIS_LABEL_COLOR, fontSize: 12, fontFamily: "JetBrains Mono, monospace" },
     },
     yAxis: {
       type: "value",
-      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)" } },
+      splitLine: { lineStyle: { color: SPLIT_LINE_COLOR } },
       axisLabel: {
-        color: "#94a3b8",
-        fontSize: 11,
+        color: AXIS_LABEL_COLOR,
+        fontSize: 12,
         fontFamily: "JetBrains Mono, monospace",
         formatter: (v) => `$${v}`,
       },
@@ -174,10 +184,10 @@ export function renderCostTrendChart(container, payload) {
       name: s.name,
       type: "bar",
       stack: "cost",
-      barMaxWidth: 28,
+      barMaxWidth: 30,
       itemStyle: {
         color: s.color || VENDOR_COLORS[s.key] || PALETTE[idx % PALETTE.length],
-        borderRadius: [1, 1, 0, 0],
+        borderRadius: [2, 2, 0, 0],
       },
       data: s.data,
     })),
@@ -200,10 +210,7 @@ export function renderQuotaHistoryChart(container, seriesItems) {
     animationDuration: 260,
     tooltip: {
       trigger: "axis",
-      backgroundColor: "#0f172a",
-      borderColor: "rgba(148,163,184,0.28)",
-      borderWidth: 1,
-      textStyle: { color: "#f1f5f9", fontSize: 11.5, fontFamily: "JetBrains Mono, monospace" },
+      ...LIGHT_TOOLTIP_STYLE,
       formatter(params) {
         if (!params || !params.length) return "";
         const tsMs = params[0].value?.[0];
@@ -214,30 +221,30 @@ export function renderQuotaHistoryChart(container, seriesItems) {
             const usedUsd = p.value?.[2];
             const limitUsd = p.value?.[3];
             const usdPart = usedUsd != null && limitUsd != null ? ` (${fmtUsd(usedUsd)}/${fmtUsd(limitUsd)})` : "";
-            return `<div style="display:flex;justify-content:space-between;gap:12px;"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px;"></span>${escHtml(p.seriesName)}</span><span>已用 ${pct.toFixed(1)}% · 剩 ${(100 - pct).toFixed(1)}%${usdPart}</span></div>`;
+            return `<div style="display:flex;justify-content:space-between;gap:14px;line-height:1.55;"><span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${p.color};margin-right:7px;"></span>${escHtml(p.seriesName)}</span><span>已用 ${pct.toFixed(1)}% · 剩 ${(100 - pct).toFixed(1)}%${usdPart}</span></div>`;
           })
           .join("");
-        return `<div style="font-weight:600;margin-bottom:5px;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:4px;">${header} (Asia/Shanghai)</div>${lines}`;
+        return `<div style="font-weight:700;margin-bottom:6px;border-bottom:1px solid #e2e8f0;padding-bottom:5px;color:#0f172a;">${header} (Asia/Shanghai)</div>${lines}`;
       },
     },
     legend: {
       type: "scroll",
       top: 0,
-      textStyle: { color: "#94a3b8", fontSize: 11 },
-      pageTextStyle: { color: "#94a3b8" },
+      textStyle: { color: AXIS_LABEL_COLOR, fontSize: 12.5 },
+      pageTextStyle: { color: AXIS_LABEL_COLOR },
     },
     grid: {
-      left: 44,
-      right: 14,
-      top: 34,
-      bottom: 28,
+      left: 50,
+      right: 16,
+      top: 40,
+      bottom: 32,
     },
     xAxis: {
       type: "time",
-      axisLine: { lineStyle: { color: "rgba(148,163,184,0.2)" } },
+      axisLine: { lineStyle: { color: AXIS_LINE_COLOR } },
       axisLabel: {
-        color: "#94a3b8",
-        fontSize: 11,
+        color: AXIS_LABEL_COLOR,
+        fontSize: 12,
         fontFamily: "JetBrains Mono, monospace",
         formatter: (val) => fmtShanghai(val / 1000, true),
       },
@@ -246,10 +253,10 @@ export function renderQuotaHistoryChart(container, seriesItems) {
       type: "value",
       min: 0,
       max: 100,
-      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)" } },
+      splitLine: { lineStyle: { color: SPLIT_LINE_COLOR } },
       axisLabel: {
-        color: "#94a3b8",
-        fontSize: 11,
+        color: AXIS_LABEL_COLOR,
+        fontSize: 12,
         fontFamily: "JetBrains Mono, monospace",
         formatter: "{value}%",
       },
@@ -259,7 +266,7 @@ export function renderQuotaHistoryChart(container, seriesItems) {
       type: "line",
       showSymbol: item.points.length <= 20,
       symbolSize: 5,
-      lineStyle: { width: 2 },
+      lineStyle: { width: 2.2 },
       itemStyle: { color: item.color || PALETTE[idx % PALETTE.length] },
       data: item.points.map((pt) => [pt[0] * 1000, Number(pt[1].toFixed(2)), pt[3], pt[4]]),
     })),
@@ -277,7 +284,7 @@ export function renderSubagentCompareChart(container, rows) {
   const chart = ensureChart(container);
   if (!chart) return;
 
-  const sorted = [...rows].reverse(); // bottom-to-top for horizontal bar so highest is on top
+  const sorted = [...rows].reverse();
   const categories = sorted.map((r) => r.label);
   const mainData = sorted.map((r) => Number(r.mainCost.toFixed(4)));
   const subData = sorted.map((r) => Number(r.subCost.toFixed(4)));
@@ -288,10 +295,7 @@ export function renderSubagentCompareChart(container, rows) {
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
-      backgroundColor: "#0f172a",
-      borderColor: "rgba(148,163,184,0.28)",
-      borderWidth: 1,
-      textStyle: { color: "#f1f5f9", fontSize: 12, fontFamily: "JetBrains Mono, monospace" },
+      ...LIGHT_TOOLTIP_STYLE,
       formatter(params) {
         if (!params || !params.length) return "";
         const name = escHtml(params[0].axisValueLabel);
@@ -299,49 +303,49 @@ export function renderSubagentCompareChart(container, rows) {
         const s = Number(params[1]?.value || 0);
         const tot = m + s;
         const subPct = tot > 0 ? ((s / tot) * 100).toFixed(1) : "0.0";
-        return `<div style="font-weight:600;margin-bottom:4px;">${name}</div>
+        return `<div style="font-weight:700;margin-bottom:5px;color:#0f172a;">${name}</div>
           <div>主 Agent: ${fmtUsd(m)}</div>
           <div>子 Agent: ${fmtUsd(s)} (${subPct}%)</div>
-          <div style="border-top:1px solid rgba(148,163,184,0.2);margin-top:4px;padding-top:4px;">合计: ${fmtUsd(tot)}</div>`;
+          <div style="border-top:1px solid #e2e8f0;margin-top:5px;padding-top:5px;font-weight:600;">合计: ${fmtUsd(tot)}</div>`;
       },
     },
     legend: {
       top: 0,
-      textStyle: { color: "#94a3b8", fontSize: 11 },
+      textStyle: { color: AXIS_LABEL_COLOR, fontSize: 12.5 },
       data: ["主 Agent", "子 Agent"],
     },
     grid: {
-      left: 120,
-      right: 18,
-      top: 32,
-      bottom: 24,
+      left: 145,
+      right: 20,
+      top: 38,
+      bottom: 28,
     },
     xAxis: {
       type: "value",
-      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)" } },
-      axisLabel: { color: "#94a3b8", fontSize: 11, fontFamily: "JetBrains Mono, monospace", formatter: (v) => `$${v}` },
+      splitLine: { lineStyle: { color: SPLIT_LINE_COLOR } },
+      axisLabel: { color: AXIS_LABEL_COLOR, fontSize: 12, fontFamily: "JetBrains Mono, monospace", formatter: (v) => `$${v}` },
     },
     yAxis: {
       type: "category",
       data: categories,
-      axisLine: { lineStyle: { color: "rgba(148,163,184,0.2)" } },
-      axisLabel: { color: "#cbd5e1", fontSize: 11.5 },
+      axisLine: { lineStyle: { color: AXIS_LINE_COLOR } },
+      axisLabel: { color: CATEGORY_LABEL_COLOR, fontSize: 13 },
     },
     series: [
       {
         name: "主 Agent",
         type: "bar",
         stack: "total",
-        barMaxWidth: 22,
-        itemStyle: { color: "#38bdf8" },
+        barMaxWidth: 24,
+        itemStyle: { color: "#0284c7" },
         data: mainData,
       },
       {
         name: "子 Agent",
         type: "bar",
         stack: "total",
-        barMaxWidth: 22,
-        itemStyle: { color: "#818cf8" },
+        barMaxWidth: 24,
+        itemStyle: { color: "#4f46e5" },
         data: subData,
       },
     ],
@@ -373,18 +377,15 @@ export function renderSubagentPieChart(container, modelRows) {
     animationDuration: 260,
     tooltip: {
       trigger: "item",
-      backgroundColor: "#0f172a",
-      borderColor: "rgba(148,163,184,0.28)",
-      borderWidth: 1,
-      textStyle: { color: "#f1f5f9", fontSize: 11.5, fontFamily: "JetBrains Mono, monospace" },
+      ...LIGHT_TOOLTIP_STYLE,
       formatter: (p) => `${escHtml(p.name)}<br/>费用: ${fmtUsd(p.value)} (${p.percent}%)`,
     },
     legend: {
       type: "scroll",
       bottom: 0,
-      textStyle: { color: "#94a3b8", fontSize: 10.5 },
-      itemWidth: 9,
-      itemHeight: 8,
+      textStyle: { color: AXIS_LABEL_COLOR, fontSize: 12 },
+      itemWidth: 10,
+      itemHeight: 9,
     },
     color: PALETTE,
     series: [
@@ -392,9 +393,9 @@ export function renderSubagentPieChart(container, modelRows) {
         name: "子 Agent 费用占比",
         type: "pie",
         radius: ["44%", "70%"],
-        center: ["50%", "43%"],
+        center: ["50%", "42%"],
         label: { show: false },
-        itemStyle: { borderColor: "#111827", borderWidth: 2 },
+        itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
         data: pieData,
       },
     ],
@@ -421,44 +422,41 @@ export function renderSubagentAvgChart(container, modelRows) {
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
-      backgroundColor: "#0f172a",
-      borderColor: "rgba(148,163,184,0.28)",
-      borderWidth: 1,
-      textStyle: { color: "#f1f5f9", fontSize: 11.5, fontFamily: "JetBrains Mono, monospace" },
+      ...LIGHT_TOOLTIP_STYLE,
       formatter(params) {
         const p = params?.[0];
         if (!p) return "";
         const item = top[p.dataIndex];
-        return `<div style="font-weight:600;">${escHtml(item.family)}</div>
+        return `<div style="font-weight:700;color:#0f172a;margin-bottom:4px;">${escHtml(item.family)}</div>
           <div>单次均价: ${fmtUsd(item.avgCost)}/次</div>
           <div>子调用数: ${item.req.toLocaleString()}</div>
           <div>模型层级: ${item.isHeavy ? "重模型" : "常规/轻模型"}</div>`;
       },
     },
     grid: {
-      left: 115,
-      right: 16,
-      top: 14,
-      bottom: 24,
+      left: 140,
+      right: 18,
+      top: 16,
+      bottom: 28,
     },
     xAxis: {
       type: "value",
-      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)" } },
-      axisLabel: { color: "#94a3b8", fontSize: 10.5, fontFamily: "JetBrains Mono, monospace", formatter: (v) => `$${v}` },
+      splitLine: { lineStyle: { color: SPLIT_LINE_COLOR } },
+      axisLabel: { color: AXIS_LABEL_COLOR, fontSize: 12, fontFamily: "JetBrains Mono, monospace", formatter: (v) => `$${v}` },
     },
     yAxis: {
       type: "category",
       data: top.map((r) => r.family),
-      axisLine: { lineStyle: { color: "rgba(148,163,184,0.2)" } },
-      axisLabel: { color: "#cbd5e1", fontSize: 11 },
+      axisLine: { lineStyle: { color: AXIS_LINE_COLOR } },
+      axisLabel: { color: CATEGORY_LABEL_COLOR, fontSize: 12.5 },
     },
     series: [
       {
         type: "bar",
-        barMaxWidth: 16,
+        barMaxWidth: 18,
         data: top.map((r) => ({
           value: Number(r.avgCost.toFixed(4)),
-          itemStyle: { color: r.isHeavy ? "#fb7185" : "#34d399", borderRadius: [0, 2, 2, 0] },
+          itemStyle: { color: r.isHeavy ? "#e11d48" : "#059669", borderRadius: [0, 3, 3, 0] },
         })),
       },
     ],
