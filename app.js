@@ -1,4 +1,5 @@
 import {
+  getModelVisual,
   renderCostTrendChart,
   renderQuotaHistoryChart,
   renderSubagentCompareChart,
@@ -218,6 +219,16 @@ function fmtCountdown(resetTs, provenance, vendor) {
 function vendorBadgeHtml(vendor) {
   const label = VENDOR_LABELS[vendor] || vendor || "未知";
   return `<span class="vendor-badge vendor-${escHtml(vendor)}">${escHtml(label)}</span>`;
+}
+
+function modelVisualFor(family, vendorHint = "") {
+  const pModels = state.data?.pricing?.models || {};
+  const spec = lookupPriceSpec(family, pModels);
+  return getModelVisual(family, spec, vendorHint);
+}
+
+function modelSwatchHtml(vis) {
+  return `<span class="model-swatch model-swatch-${escHtml(vis.provider)}" style="background-color:${escHtml(vis.color)};" title="${escHtml(vis.label)} · ${escHtml(vis.provider)}"></span>`;
 }
 
 // ==================== Data Fetching ====================
@@ -886,12 +897,34 @@ function renderOverview(rows, bounds) {
     mergedOther = true;
   }
 
-  const trendSeries = finalSeriesKeys.map((sk) => ({
-    key: sk,
-    name: state.trendStackBy === "vendor" ? VENDOR_LABELS[sk] || sk : sk,
-    color: sk === "子 Agent" ? "#4f46e5" : sk === "主 Agent" ? "#0284c7" : undefined,
-    data: timeKeys.map((tk) => Number((bucketMap.get(tk)?.get(sk) || 0).toFixed(4))),
-  }));
+  // When stacking by model, order legend & stacks from most expensive (red) -> cheapest (green)
+  if (state.trendStackBy === "model") {
+    finalSeriesKeys = [...finalSeriesKeys].sort((a, b) => {
+      const va = modelVisualFor(a);
+      const vb = modelVisualFor(b);
+      if (va.order !== vb.order) return va.order - vb.order;
+      return (seriesTotals.get(b) || 0) - (seriesTotals.get(a) || 0);
+    });
+  }
+
+  const trendSeries = finalSeriesKeys.map((sk) => {
+    if (state.trendStackBy === "model") {
+      const vis = modelVisualFor(sk);
+      return {
+        key: sk,
+        name: sk,
+        color: vis.color,
+        decal: vis.decal,
+        data: timeKeys.map((tk) => Number((bucketMap.get(tk)?.get(sk) || 0).toFixed(4))),
+      };
+    }
+    return {
+      key: sk,
+      name: state.trendStackBy === "vendor" ? VENDOR_LABELS[sk] || sk : sk,
+      color: sk === "子 Agent" ? "#4f46e5" : sk === "主 Agent" ? "#0284c7" : undefined,
+      data: timeKeys.map((tk) => Number((bucketMap.get(tk)?.get(sk) || 0).toFixed(4))),
+    };
+  });
 
   if (mergedOther) {
     const keep = new Set(finalSeriesKeys);
@@ -1299,10 +1332,12 @@ function renderModelLedger(rows) {
     const expanded = state.expandedModels.has(it.family);
     const vBadges = Array.from(it.vendors).map(vendorBadgeHtml).join(" ");
     const hasCustom = Array.from(it.pgroups).some(isCustomProvider);
+    const firstVendor = Array.from(it.vendors)[0] || "";
+    const vis = modelVisualFor(it.family, firstVendor);
+    const tierBadge = `<span class="pill ${escHtml(vis.cls)}">${escHtml(vis.shortLabel)}</span>`;
     const customBadge = hasCustom
       ? `<span class="pill pill-custom">${escHtml(Array.from(it.pgroups).filter(isCustomProvider).join(","))}</span>`
       : "";
-    const heavyBadge = it.isHeavy ? `<span class="pill pill-danger">重模型</span>` : "";
 
     const priceCell =
       it.inpPrice != null
@@ -1324,9 +1359,10 @@ function renderModelLedger(rows) {
       <tr class="row-main row-clickable" data-model-row="${escHtml(it.family)}">
         <td class="col-expand"><button type="button" class="expand-btn" aria-label="展开明细">${expanded ? "−" : "+"}</button></td>
         <td>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div style="display:flex;align-items:center;gap:7px;">
+            ${modelSwatchHtml(vis)}
             <strong class="mono-text">${escHtml(it.family)}</strong>
-            ${vBadges} ${heavyBadge} ${customBadge}
+            ${tierBadge} ${vBadges} ${customBadge}
           </div>
         </td>
         <td class="num mono-text" title="5m缓写: ${it.cw5mPrice ?? "—"} / 1h缓写: ${it.cw1hPrice ?? "—"}">${priceCell}</td>
@@ -1558,7 +1594,19 @@ function renderSubagentView(rows) {
   // Aggregate by family for pie & avg charts (in case same family appears across vendors)
   const pieAgg = new Map();
   for (const m of subModels) {
-    if (!pieAgg.has(m.family)) pieAgg.set(m.family, { family: m.family, req: 0, cost: 0, isHeavy: m.isHeavy });
+    if (!pieAgg.has(m.family)) {
+      const vis = modelVisualFor(m.family, m.vendor);
+      pieAgg.set(m.family, {
+        family: m.family,
+        req: 0,
+        cost: 0,
+        isHeavy: m.isHeavy,
+        color: vis.color,
+        decal: vis.decal,
+        tierLabel: vis.label,
+        order: vis.order,
+      });
+    }
     const p = pieAgg.get(m.family);
     p.req += m.req;
     p.cost += m.cost;
@@ -1589,12 +1637,18 @@ function renderSubagentView(rows) {
   }
 
   tbody.innerHTML = subModels
-    .map(
-      (m) => `
+    .map((m) => {
+      const vis = modelVisualFor(m.family, m.vendor);
+      return `
     <tr class="row-main">
-      <td><strong class="mono-text">${escHtml(m.family)}</strong></td>
+      <td>
+        <div style="display:flex;align-items:center;gap:7px;">
+          ${modelSwatchHtml(vis)}
+          <strong class="mono-text">${escHtml(m.family)}</strong>
+        </div>
+      </td>
       <td>${vendorBadgeHtml(m.vendor)}</td>
-      <td>${m.isHeavy ? `<span class="pill pill-danger">重模型</span>` : `<span class="pill pill-muted">常规/轻</span>`}</td>
+      <td><span class="pill ${escHtml(vis.cls)}">${escHtml(vis.label)}</span></td>
       <td class="num">${fmtInt(m.req)}</td>
       <td class="num">${fmtTokens(m.tok)}</td>
       <td class="num"><strong>${fmtUsd(m.cost)}</strong></td>
@@ -1602,8 +1656,8 @@ function renderSubagentView(rows) {
       <td class="mono-text">${m.targetFamily !== "—" ? `→ ${escHtml(m.targetFamily)}` : "—"}</td>
       <td class="num">${m.savings > 0 ? `<span style="color:var(--ok);font-weight:600;">${fmtUsd(m.savings)}</span>` : "—"}</td>
     </tr>
-  `
-    )
+  `;
+    })
     .join("");
 }
 
@@ -1751,10 +1805,11 @@ function renderProjectsAndSessionsView(rows) {
           : mRows
               .map((m) => {
                 const share = s.cost_total > 0 ? ((m.cost || 0) / s.cost_total) * 100 : 0;
+                const vis = modelVisualFor(m.model, s.vendor);
                 return `
                   <tr>
                     <td><span class="pill ${m.is_subagent ? "pill-accent" : "pill-muted"}">${m.is_subagent ? "子 Agent" : "主 Agent"}</span></td>
-                    <td class="mono-text">${escHtml(m.model)}</td>
+                    <td class="mono-text"><span style="display:inline-flex;align-items:center;gap:6px;">${modelSwatchHtml(vis)}${escHtml(m.model)}</span></td>
                     <td class="num">${fmtInt(m.req)}</td>
                     <td class="num">${fmtTokens(m.tok)}</td>
                     <td class="num">${fmtUsd(m.cost)} <span class="muted-text">(${fmtPct(share)})</span></td>
