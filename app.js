@@ -51,8 +51,9 @@ const state = {
   activeTab: "overview",
   trendStackBy: "vendor",
   calWindow: "7d",
+  quotaWindowScope: "all", // all | 5h | total
   subCompareDim: "vendor",
-  selectedBuckets: null, // null = auto-init to all visible buckets
+  deselectedBuckets: new Set(), // buckets explicitly unchecked by user
   expandedModels: new Set(),
   expandedSessions: new Set(),
   modelSearch: "",
@@ -78,6 +79,9 @@ const state = {
   derived: {
     accountVendors: new Map(),
     heavySet: new Set(),
+    bucketWindowType: new Map(),
+    customOnlyAccounts: new Set(),
+    hostAccounts: new Map(), // host -> Set("vendor|account")
   },
 };
 
@@ -332,25 +336,48 @@ function onDataLoaded(json) {
   const accounts = dicts.accounts || [];
   const hosts = dicts.hosts || [];
 
-  // Derive account -> vendors mapping from cube & quotas
+  // Derive account -> vendors, custom-only accounts, host -> accounts, and bucket window types
   const accVendors = new Map();
+  const accHasOfficial = new Set();
+  const accHasCustom = new Set();
+  const hostAccounts = new Map();
+  const pgroups = dicts.provider_groups || [];
   for (const acc of accounts) accVendors.set(acc, new Set());
   for (const row of json.cube || []) {
     const v = vendors[row[2]];
     const a = accounts[row[3]];
+    const h = hosts[row[4]];
+    const pg = pgroups[row[9]] || "official";
     if (a && v) {
       if (!accVendors.has(a)) accVendors.set(a, new Set());
       accVendors.get(a).add(v);
+      const vaKey = `${v}|${a}`;
+      if (String(pg).startsWith("custom:")) accHasCustom.add(vaKey);
+      else accHasOfficial.add(vaKey);
+      if (h) {
+        if (!hostAccounts.has(h)) hostAccounts.set(h, new Set());
+        hostAccounts.get(h).add(vaKey);
+      }
     }
   }
+  const bucketWindowType = new Map();
   for (const q of json.quotas?.latest || []) {
     if (q.account && q.vendor) {
       if (!accVendors.has(q.account)) accVendors.set(q.account, new Set());
       accVendors.get(q.account).add(q.vendor);
+      const bKey = `${q.vendor}|${q.account}|${q.bucket_id}`;
+      bucketWindowType.set(bKey, q.window_type || "");
     }
+  }
+  const customOnly = new Set();
+  for (const vaKey of accHasCustom) {
+    if (!accHasOfficial.has(vaKey)) customOnly.add(vaKey);
   }
   state.derived.accountVendors = accVendors;
   state.derived.heavySet = new Set(json.pricing?.heavy_models || []);
+  state.derived.bucketWindowType = bucketWindowType;
+  state.derived.customOnlyAccounts = customOnly;
+  state.derived.hostAccounts = hostAccounts;
 
   // Initialize default hosts filter once on load
   if (state.filters.hosts === null) {
@@ -360,12 +387,6 @@ function onDataLoaded(json) {
     } else {
       state.filters.hosts = new Set(hosts);
     }
-  }
-
-  // Initialize selected buckets for quota chart once (include all buckets so no vendor is dropped)
-  if (state.selectedBuckets === null) {
-    const allKeys = Object.keys(json.quotas?.series || {});
-    state.selectedBuckets = new Set(allKeys);
   }
 
   syncDateInputsFromPreset();
@@ -622,15 +643,79 @@ function renderProjectDropdownOptions() {
     .join("");
 }
 
+function classifyBucketScope(seriesKey, windowTypeHint = "") {
+  const wt = (windowTypeHint || state.derived.bucketWindowType.get(seriesKey) || "").toLowerCase();
+  if (wt === "5h") return "5h";
+  if (wt === "weekly" || wt === "budget_weekly_usd") return "total";
+  const bucketId = (seriesKey.split("|")[2] || "").toLowerCase();
+  if (bucketId === "5h" || bucketId.endsWith("-5h") || bucketId.includes("5h")) return "5h";
+  return "total";
+}
+
+function matchesQuotaWindowScope(seriesKey, windowTypeHint = "") {
+  if (state.quotaWindowScope === "all") return true;
+  return classifyBucketScope(seriesKey, windowTypeHint) === state.quotaWindowScope;
+}
+
+function computeActiveVendorAccounts(rows) {
+  const dicts = state.data?.dicts || {};
+  const vendors = dicts.vendors || [];
+  const accounts = dicts.accounts || [];
+  const active = new Set();
+  for (const r of rows || []) {
+    const v = vendors[r[2]];
+    const a = accounts[r[3]];
+    if (v && a) active.add(`${v}|${a}`);
+  }
+  return active;
+}
+
+function matchesQuotaEntity(vendor, account, activeProjectPairs) {
+  const f = state.filters;
+  if (f.vendors.size > 0 && !f.vendors.has(vendor)) return false;
+  if (f.accounts.size > 0 && !f.accounts.has(account)) return false;
+  const vaKey = `${vendor}|${account}`;
+  if (!f.includeCustom && state.derived.customOnlyAccounts.has(vaKey)) return false;
+
+  if (f.hosts) {
+    if (f.hosts.size === 0) return false;
+    const defHost = state.data?.default_host || "wsl";
+    if (!f.hosts.has(defHost)) {
+      let onSelectedHost = false;
+      for (const h of f.hosts) {
+        if (state.derived.hostAccounts.get(h)?.has(vaKey)) {
+          onSelectedHost = true;
+          break;
+        }
+      }
+      if (!onSelectedHost) return false;
+    }
+  }
+
+  if (f.projects.size > 0 && activeProjectPairs && !activeProjectPairs.has(vaKey)) {
+    return false;
+  }
+  return true;
+}
+
+function getMatchingQuotaSeriesKeys(activeProjectPairs) {
+  const seriesMap = state.data?.quotas?.series || {};
+  return Object.keys(seriesMap).filter((k) => {
+    const [vendor, account] = k.split("|");
+    if (!matchesQuotaEntity(vendor, account, activeProjectPairs)) return false;
+    if (!matchesQuotaWindowScope(k)) return false;
+    return true;
+  });
+}
+
 function renderBucketDropdownOptions(availableKeys) {
   const listEl = document.getElementById("bucket-options");
   const labelEl = document.getElementById("bucket-dropdown-label");
-  const selected = state.selectedBuckets || new Set();
-  const visibleSelected = availableKeys.filter((k) => selected.has(k));
+  const visibleSelected = availableKeys.filter((k) => !state.deselectedBuckets.has(k));
 
   labelEl.textContent =
     availableKeys.length === 0
-      ? "无额度曲线"
+      ? "无匹配曲线"
       : visibleSelected.length === availableKeys.length
         ? `全部桶 (${availableKeys.length})`
         : `已选 ${visibleSelected.length}/${availableKeys.length} 桶`;
@@ -643,7 +728,7 @@ function renderBucketDropdownOptions(availableKeys) {
   listEl.innerHTML = availableKeys
     .map((k) => {
       const [vendor, account, bucketId] = k.split("|");
-      const checked = selected.has(k) ? "checked" : "";
+      const checked = !state.deselectedBuckets.has(k) ? "checked" : "";
       const text = `${VENDOR_SHORT[vendor] || vendor} · ${account} · ${bucketId}`;
       return `<label class="dropdown-opt">
         <input type="checkbox" value="${escHtml(k)}" ${checked} />
@@ -830,33 +915,33 @@ function renderOverview(rows, bounds) {
     series: trendSeries,
   });
 
+  // Sync active (vendor, account) pairs for strict project/host filtering on quota & calibration sections
+  const activePairs = computeActiveVendorAccounts(rows);
+
   // Chart 2: Quota History
-  renderQuotaHistorySection(bounds);
+  renderQuotaHistorySection(bounds, activePairs);
 
   // Quota Latest Cards
-  renderQuotaCards();
+  renderQuotaCards(activePairs);
 
   // Calibration & Attribution Cards
-  renderCalibrationCards();
+  renderCalibrationCards(activePairs);
 }
 
-function renderQuotaHistorySection(bounds) {
+function renderQuotaHistorySection(bounds, activePairs = null) {
   const seriesMap = state.data?.quotas?.series || {};
-  const f = state.filters;
+  const matchingKeys = getMatchingQuotaSeriesKeys(activePairs);
 
-  const matchingKeys = Object.keys(seriesMap).filter((k) => {
-    const [vendor, account] = k.split("|");
-    if (f.vendors.size > 0 && !f.vendors.has(vendor)) return false;
-    if (f.accounts.size > 0 && !f.accounts.has(account)) return false;
-    return true;
+  // Update scope toggle button active state
+  document.querySelectorAll("#quota-window-scope .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.qscope === state.quotaWindowScope);
   });
 
   renderBucketDropdownOptions(matchingKeys);
 
-  const selected = state.selectedBuckets || new Set();
   const seriesItems = [];
   for (const k of matchingKeys) {
-    if (!selected.has(k)) continue;
+    if (state.deselectedBuckets.has(k)) continue;
     const [vendor, account, bucketId] = k.split("|");
     const rawPts = seriesMap[k] || [];
     const pts = rawPts.filter((pt) => pt[0] >= bounds.startTs && pt[0] <= bounds.endTs);
@@ -872,16 +957,11 @@ function renderQuotaHistorySection(bounds) {
   renderQuotaHistoryChart(document.getElementById("chart-quota-history"), seriesItems);
 }
 
-function renderQuotaCards() {
+function renderQuotaCards(activePairs = null) {
   const container = document.getElementById("quota-cards");
   const latest = state.data?.quotas?.latest || [];
-  const f = state.filters;
 
-  const filtered = latest.filter((q) => {
-    if (f.vendors.size > 0 && !f.vendors.has(q.vendor)) return false;
-    if (f.accounts.size > 0 && !f.accounts.has(q.account)) return false;
-    return true;
-  });
+  const filtered = latest.filter((q) => matchesQuotaEntity(q.vendor, q.account, activePairs));
 
   if (filtered.length === 0) {
     container.innerHTML = `<div class="empty-state-box">当前厂商/账号筛选下暂无实时额度快照。</div>`;
@@ -976,17 +1056,12 @@ function fmtCiPct(ci) {
   return "";
 }
 
-function renderCalibrationCards() {
+function renderCalibrationCards(activePairs = null) {
   const container = document.getElementById("calibration-cards");
   const cals = state.data?.calibrations || [];
-  const f = state.filters;
   const winKey = state.calWindow; // 7d | all
 
-  const filtered = cals.filter((c) => {
-    if (f.vendors.size > 0 && !f.vendors.has(c.vendor)) return false;
-    if (f.accounts.size > 0 && !f.accounts.has(c.account)) return false;
-    return true;
-  });
+  const filtered = cals.filter((c) => matchesQuotaEntity(c.vendor, c.account, activePairs));
 
   if (filtered.length === 0) {
     container.innerHTML = `<div class="empty-state-box">当前筛选条件下暂无额度标定与归因数据。</div>`;
@@ -1656,7 +1731,10 @@ function renderProjectsAndSessionsView(rows) {
     `);
 
     if (expanded) {
-      const mRows = [...(s.models || [])].sort((a, b) => (b.cost || 0) - (a.cost || 0) || (b.req || 0) - (a.req || 0));
+      const subMode = state.filters.subagentMode;
+      const mRows = [...(s.models || [])]
+        .filter((m) => (subMode === "main" ? !m.is_subagent : subMode === "sub" ? Boolean(m.is_subagent) : true))
+        .sort((a, b) => (b.cost || 0) - (a.cost || 0) || (b.req || 0) - (a.req || 0));
       const detailHtml =
         mRows.length === 0
           ? `<tr><td colspan="5" class="muted-text">无模型构成明细</td></tr>`
@@ -1729,6 +1807,8 @@ function resetFilters() {
   state.filters.subagentMode = "all";
   state.filters.includeCustom = true;
   state.filters.hosts = hosts.includes(defHost) ? new Set([defHost]) : new Set(hosts);
+  state.quotaWindowScope = "all";
+  state.deselectedBuckets.clear();
   syncDateInputsFromPreset();
   renderFilterControls();
   renderAll();
@@ -1882,6 +1962,15 @@ function initEvents() {
     renderAll();
   });
 
+  // Quota window scope toggle (all | 5h | total)
+  document.getElementById("quota-window-scope").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    state.quotaWindowScope = btn.dataset.qscope || "all";
+    const { rows, bounds } = filterCubeRows();
+    renderQuotaHistorySection(bounds, computeActiveVendorAccounts(rows));
+  });
+
   // Quota bucket dropdown
   const bktBtn = document.getElementById("bucket-dropdown-btn");
   const bktPanel = document.getElementById("bucket-dropdown-panel");
@@ -1893,21 +1982,28 @@ function initEvents() {
   });
   bktPanel.addEventListener("click", (e) => e.stopPropagation());
   document.getElementById("bucket-select-all").addEventListener("click", () => {
-    const allKeys = Object.keys(state.data?.quotas?.series || {});
-    state.selectedBuckets = new Set(allKeys);
-    renderQuotaHistorySection(getTimeBounds());
+    const { rows, bounds } = filterCubeRows();
+    const activePairs = computeActiveVendorAccounts(rows);
+    for (const k of getMatchingQuotaSeriesKeys(activePairs)) {
+      state.deselectedBuckets.delete(k);
+    }
+    renderQuotaHistorySection(bounds, activePairs);
   });
   document.getElementById("bucket-clear-all").addEventListener("click", () => {
-    state.selectedBuckets = new Set();
-    renderQuotaHistorySection(getTimeBounds());
+    const { rows, bounds } = filterCubeRows();
+    const activePairs = computeActiveVendorAccounts(rows);
+    for (const k of getMatchingQuotaSeriesKeys(activePairs)) {
+      state.deselectedBuckets.add(k);
+    }
+    renderQuotaHistorySection(bounds, activePairs);
   });
   document.getElementById("bucket-options").addEventListener("change", (e) => {
     const cb = e.target;
     if (!cb || cb.type !== "checkbox") return;
-    if (!state.selectedBuckets) state.selectedBuckets = new Set();
-    if (cb.checked) state.selectedBuckets.add(cb.value);
-    else state.selectedBuckets.delete(cb.value);
-    renderQuotaHistorySection(getTimeBounds());
+    if (cb.checked) state.deselectedBuckets.delete(cb.value);
+    else state.deselectedBuckets.add(cb.value);
+    const { rows, bounds } = filterCubeRows();
+    renderQuotaHistorySection(bounds, computeActiveVendorAccounts(rows));
   });
 
   // Close popovers on outside click
@@ -1932,7 +2028,8 @@ function initEvents() {
     if (!btn) return;
     state.calWindow = btn.dataset.calWin;
     document.querySelectorAll("#cal-window-toggle .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    renderCalibrationCards();
+    const { rows } = filterCubeRows();
+    renderCalibrationCards(computeActiveVendorAccounts(rows));
   });
 
   // Subagent compare dimension toggle
@@ -2012,7 +2109,8 @@ setInterval(() => {
   if (document.visibilityState === "visible" && state.data) {
     updateHeaderFreshness(state.data);
     if (state.activeTab === "overview") {
-      renderQuotaCards();
+      const { rows } = filterCubeRows();
+      renderQuotaCards(computeActiveVendorAccounts(rows));
     }
   }
 }, 60 * 1000);
