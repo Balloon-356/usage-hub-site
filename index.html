@@ -169,17 +169,24 @@
                 <h3 class="card-title">额度百分比历史曲线</h3>
                 <p class="card-subtitle">已用百分比（0–100%）随时间变化</p>
               </div>
-              <div class="dropdown" id="bucket-dropdown">
-                <button type="button" id="bucket-dropdown-btn" class="dropdown-trigger dropdown-trigger-sm" aria-expanded="false">
-                  <span id="bucket-dropdown-label">选择额度桶</span>
-                  <span class="caret" aria-hidden="true">▾</span>
-                </button>
-                <div id="bucket-dropdown-panel" class="dropdown-panel dropdown-panel-right hidden">
-                  <div class="dropdown-search-row">
-                    <button type="button" id="bucket-select-all" class="btn-mini">全选</button>
-                    <button type="button" id="bucket-clear-all" class="btn-mini">清空</button>
+              <div class="card-header-controls">
+                <div class="seg-group" id="quota-window-scope" role="group" aria-label="额度窗口类型">
+                  <button type="button" class="seg-btn active" data-qscope="all">全部一起</button>
+                  <button type="button" class="seg-btn" data-qscope="5h">仅 5h 额度</button>
+                  <button type="button" class="seg-btn" data-qscope="total">仅周 / 总额度</button>
+                </div>
+                <div class="dropdown" id="bucket-dropdown">
+                  <button type="button" id="bucket-dropdown-btn" class="dropdown-trigger dropdown-trigger-sm" aria-expanded="false">
+                    <span id="bucket-dropdown-label">选择额度桶</span>
+                    <span class="caret" aria-hidden="true">▾</span>
+                  </button>
+                  <div id="bucket-dropdown-panel" class="dropdown-panel dropdown-panel-right hidden">
+                    <div class="dropdown-search-row">
+                      <button type="button" id="bucket-select-all" class="btn-mini">全选</button>
+                      <button type="button" id="bucket-clear-all" class="btn-mini">清空</button>
+                    </div>
+                    <div id="bucket-options" class="dropdown-options"></div>
                   </div>
-                  <div id="bucket-options" class="dropdown-options"></div>
                 </div>
               </div>
             </div>
