@@ -403,6 +403,7 @@ function onDataLoaded(json) {
 
   syncDateInputsFromPreset();
   updateHeaderFreshness(json);
+  pruneSelectedAccounts();
   renderFilterControls();
   renderAll();
 }
@@ -562,11 +563,52 @@ function filterSessions() {
 
 // ==================== Filter UI Rendering ====================
 
+function getVisibleAccounts() {
+  const dicts = state.data?.dicts || {};
+  const accounts = dicts.accounts || [];
+  const f = state.filters;
+  const selectedVendors = f.vendors;
+
+  return accounts.filter((a) => {
+    const accVendors = state.derived.accountVendors.get(a);
+    const allVendors = Array.from(accVendors || []);
+    const matchingVendors =
+      selectedVendors.size > 0
+        ? allVendors.filter((v) => selectedVendors.has(v))
+        : allVendors;
+
+    if (selectedVendors.size > 0 && matchingVendors.length === 0) {
+      return false;
+    }
+
+    if (!f.includeCustom && matchingVendors.length > 0) {
+      const allCustomOnly = matchingVendors.every((v) =>
+        state.derived.customOnlyAccounts.has(`${v}|${a}`),
+      );
+      if (allCustomOnly) return false;
+    }
+
+    return true;
+  });
+}
+
+function pruneSelectedAccounts() {
+  if (state.filters.accounts.size === 0) return;
+  const visible = new Set(getVisibleAccounts());
+  for (const acc of Array.from(state.filters.accounts)) {
+    if (!visible.has(acc)) {
+      state.filters.accounts.delete(acc);
+    }
+  }
+}
+
 function renderFilterControls() {
   const data = state.data;
   if (!data) return;
   const dicts = data.dicts || {};
   const f = state.filters;
+
+  pruneSelectedAccounts();
 
   // Time preset buttons
   document.querySelectorAll("#time-presets .seg-btn").forEach((btn) => {
@@ -593,15 +635,16 @@ function renderFilterControls() {
     }),
   ].join("");
 
-  // Accounts (with vendor prefix hint)
+  // Accounts (filtered by selected vendors & custom-provider toggle)
   const accContainer = document.getElementById("account-chips");
-  const accounts = dicts.accounts || [];
+  const accounts = getVisibleAccounts();
   const allAccountsActive = f.accounts.size === 0;
   accContainer.innerHTML = [
     `<button type="button" class="chip ${allAccountsActive ? "active" : ""}" data-account="__ALL__">全部</button>`,
     ...accounts.map((a) => {
       const active = f.accounts.has(a);
-      const vs = Array.from(state.derived.accountVendors.get(a) || []);
+      const rawVs = Array.from(state.derived.accountVendors.get(a) || []);
+      const vs = f.vendors.size > 0 ? rawVs.filter((v) => f.vendors.has(v)) : rawVs;
       const prefix = vs.map((v) => VENDOR_SHORT[v] || v).join("/");
       const prefixHtml = prefix ? `<span class="chip-prefix">${escHtml(prefix)}</span>` : "";
       return `<button type="button" class="chip ${active ? "active" : ""}" data-account="${escHtml(a)}">${prefixHtml}${escHtml(a)}</button>`;
@@ -2000,6 +2043,8 @@ function initEvents() {
   // Custom provider toggle
   document.getElementById("toggle-custom").addEventListener("change", (e) => {
     state.filters.includeCustom = e.target.checked;
+    pruneSelectedAccounts();
+    renderFilterControls();
     renderAll();
   });
 
@@ -2017,6 +2062,7 @@ function initEvents() {
       if (state.filters.vendors.has(v)) state.filters.vendors.delete(v);
       else state.filters.vendors.add(v);
     }
+    pruneSelectedAccounts();
     renderFilterControls();
     renderAll();
   });
