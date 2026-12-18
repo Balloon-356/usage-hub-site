@@ -40,13 +40,12 @@
       </div>
     </header>
 
-    <!-- Sticky Global Multi-Dimensional Filter Bar -->
+    <!-- Global Multi-Dimensional Filter Bar (One Filter Per Row) -->
     <section id="filter-bar" class="filter-bar" aria-label="全局多维筛选">
       <div class="filter-bar-inner">
-        <!-- Row 1: Time + Subagent + Custom Provider + Reset -->
         <div class="filter-row">
-          <div class="filter-group">
-            <span class="filter-label">时间范围</span>
+          <span class="filter-label">时间范围</span>
+          <div class="filter-controls">
             <div class="seg-group" id="time-presets" role="group" aria-label="时间快捷选择">
               <button type="button" class="seg-btn" data-preset="24h">24h</button>
               <button type="button" class="seg-btn" data-preset="3d">3天</button>
@@ -61,44 +60,25 @@
               <input id="date-end" type="date" class="date-input" aria-label="结束日期" />
             </div>
           </div>
+        </div>
 
-          <div class="filter-group">
-            <span class="filter-label">主/子 Agent</span>
-            <div class="seg-group" id="subagent-mode" role="group" aria-label="主子 Agent 筛选">
-              <button type="button" class="seg-btn active" data-mode="all">全部（合并主子）</button>
-              <button type="button" class="seg-btn" data-mode="main">仅主 Agent</button>
-              <button type="button" class="seg-btn" data-mode="sub">仅子 Agent</button>
-            </div>
-          </div>
-
-          <div class="filter-group filter-group-right">
-            <label class="toggle-check" title="是否包含如 custom:deepseek 等第三方自定义 Provider">
-              <input type="checkbox" id="toggle-custom" checked />
-              <span>包含自定义 Provider</span>
-            </label>
-            <button id="btn-reset-filters" class="btn btn-ghost" type="button">重置筛选</button>
+        <div class="filter-row">
+          <span class="filter-label">厂商</span>
+          <div class="filter-controls">
+            <div class="chip-group" id="vendor-chips" role="group" aria-label="厂商多选"></div>
           </div>
         </div>
 
-        <!-- Row 2: Vendors + Accounts + Hosts + Projects -->
-        <div class="filter-row filter-row-secondary">
-          <div class="filter-group">
-            <span class="filter-label">厂商</span>
-            <div class="chip-group" id="vendor-chips" role="group" aria-label="厂商多选"></div>
-          </div>
-
-          <div class="filter-group">
-            <span class="filter-label">账号</span>
+        <div class="filter-row">
+          <span class="filter-label">账号</span>
+          <div class="filter-controls">
             <div class="chip-group" id="account-chips" role="group" aria-label="账号多选"></div>
           </div>
+        </div>
 
-          <div class="filter-group">
-            <span class="filter-label">宿主机</span>
-            <div class="chip-group" id="host-chips" role="group" aria-label="宿主机多选"></div>
-          </div>
-
-          <div class="filter-group project-dropdown-wrap">
-            <span class="filter-label">项目</span>
+        <div class="filter-row">
+          <span class="filter-label">项目</span>
+          <div class="filter-controls">
             <div class="dropdown" id="project-dropdown">
               <button type="button" id="project-dropdown-btn" class="dropdown-trigger" aria-expanded="false">
                 <span id="project-dropdown-label">全部项目</span>
@@ -113,9 +93,37 @@
               </div>
             </div>
           </div>
+        </div>
 
-          <div class="filter-summary mono-text" id="filter-summary">
-            —
+        <div class="filter-row">
+          <span class="filter-label">主 / 子 Agent</span>
+          <div class="filter-controls">
+            <div class="seg-group" id="subagent-mode" role="group" aria-label="主子 Agent 筛选">
+              <button type="button" class="seg-btn active" data-mode="all">全部（合并主子）</button>
+              <button type="button" class="seg-btn" data-mode="main">仅主 Agent</button>
+              <button type="button" class="seg-btn" data-mode="sub">仅子 Agent</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <span class="filter-label">宿主机</span>
+          <div class="filter-controls">
+            <div class="chip-group" id="host-chips" role="group" aria-label="宿主机多选"></div>
+          </div>
+        </div>
+
+        <div class="filter-row filter-row-last">
+          <span class="filter-label">其他与操作</span>
+          <div class="filter-controls filter-controls-spread">
+            <label class="toggle-check" title="是否包含如 custom:deepseek 等第三方自定义 Provider">
+              <input type="checkbox" id="toggle-custom" checked />
+              <span>包含自定义 Provider</span>
+            </label>
+            <div class="filter-actions-right">
+              <span class="filter-summary mono-text" id="filter-summary">—</span>
+              <button id="btn-reset-filters" class="btn btn-ghost" type="button">重置筛选</button>
+            </div>
           </div>
         </div>
       </div>
@@ -145,20 +153,34 @@
         </div>
         <div class="kpi-grid kpi-grid-5" id="overview-kpis"></div>
 
-        <!-- Dual Charts Row -->
-        <div class="grid-2 charts-row">
+        <!-- Stacked Three Full-Width Charts: Cost Trend, Token Trend, Quota History -->
+        <div class="charts-stack">
           <article class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title" id="cost-trend-title">等效 API 费用趋势</h3>
-                <p class="card-subtitle" id="cost-trend-subtitle">按天堆叠</p>
+                <h3 class="card-title">等效 API 费用趋势</h3>
+                <p class="card-subtitle" id="cost-trend-subtitle">按天堆叠 · 等效 API 费用 USD (Asia/Shanghai)</p>
               </div>
               <div class="card-header-controls">
-                <div class="seg-group seg-group-sm" id="trend-metric-toggle" role="group" aria-label="统计口径">
-                  <button type="button" class="seg-btn active" data-metric="cost">费用 USD</button>
-                  <button type="button" class="seg-btn" data-metric="tokens">Token 数</button>
+                <div class="seg-group seg-group-sm" id="trend-stack-by" role="group" aria-label="费用堆叠维度">
+                  <button type="button" class="seg-btn active" data-stack="vendor">厂商</button>
+                  <button type="button" class="seg-btn" data-stack="account">账号</button>
+                  <button type="button" class="seg-btn" data-stack="model">模型族</button>
+                  <button type="button" class="seg-btn" data-stack="subagent">主/子</button>
                 </div>
-                <div class="seg-group seg-group-sm" id="trend-stack-by" role="group" aria-label="堆叠维度">
+              </div>
+            </div>
+            <div id="chart-cost-trend" class="chart-box chart-box-wide"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Token 消耗趋势</h3>
+                <p class="card-subtitle" id="token-trend-subtitle">按天堆叠 · Token 数量 (Asia/Shanghai)</p>
+              </div>
+              <div class="card-header-controls">
+                <div class="seg-group seg-group-sm" id="token-stack-by" role="group" aria-label="Token 堆叠维度">
                   <button type="button" class="seg-btn active" data-stack="vendor">厂商</button>
                   <button type="button" class="seg-btn" data-stack="account">账号</button>
                   <button type="button" class="seg-btn" data-stack="model">模型族</button>
@@ -167,7 +189,7 @@
                 </div>
               </div>
             </div>
-            <div id="chart-cost-trend" class="chart-box"></div>
+            <div id="chart-token-trend" class="chart-box chart-box-wide"></div>
           </article>
 
           <article class="card">
@@ -197,7 +219,7 @@
                 </div>
               </div>
             </div>
-            <div id="chart-quota-history" class="chart-box"></div>
+            <div id="chart-quota-history" class="chart-box chart-box-wide"></div>
           </article>
         </div>
 

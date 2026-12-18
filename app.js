@@ -50,8 +50,8 @@ const PRICE_STATUS_MAP = {
 const state = {
   data: null,
   activeTab: "overview",
-  trendMetric: "cost", // cost | tokens
-  trendStackBy: "vendor", // vendor | account | model | subagent | toktype
+  trendStackBy: "vendor", // vendor | account | model | subagent
+  tokenStackBy: "vendor", // vendor | account | model | subagent | toktype
   calWindow: "7d",
   quotaWindowScope: "total", // total (weekly/budget) | 5h | all
   subCompareDim: "vendor",
@@ -861,27 +861,18 @@ function renderOverview(rows, bounds) {
     </div>
   `;
 
-  // Chart 1: Cost / Token Trend
-  const isTokMetric = state.trendMetric === "tokens" || state.trendStackBy === "toktype";
-  const effectiveMetric = isTokMetric ? "tokens" : "cost";
+  // Charts 1 & 2: Separate Equivalent API Cost Trend & Token Consumption Trend
   const useHourly = bounds.spanHours <= 72 && rows.some((r) => r[1] === 1);
-  const titleEl = document.getElementById("cost-trend-title");
-  if (titleEl) {
-    titleEl.textContent = effectiveMetric === "tokens" ? "Token 消耗趋势" : "等效 API 费用趋势";
-  }
-  document.getElementById("cost-trend-subtitle").textContent = useHourly
-    ? `按小时堆叠 · ${effectiveMetric === "tokens" ? "Token 数量" : "等效 API 费用 USD"} (Asia/Shanghai)`
-    : `按天堆叠 · ${effectiveMetric === "tokens" ? "Token 数量" : "等效 API 费用 USD"} (Asia/Shanghai)`;
+  const granLabel = useHourly ? "按小时堆叠" : "按天堆叠";
+  document.getElementById("cost-trend-subtitle").textContent = `${granLabel} · 等效 API 费用 USD (Asia/Shanghai)`;
+  document.getElementById("token-trend-subtitle").textContent = `${granLabel} · Token 数量 (Asia/Shanghai)`;
 
-  document.querySelectorAll("#trend-metric-toggle .seg-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.metric === effectiveMetric);
-  });
   document.querySelectorAll("#trend-stack-by .seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.stack === state.trendStackBy);
   });
-
-  const bucketMap = new Map(); // timeKey -> Map<seriesKey, val>
-  const seriesTotals = new Map();
+  document.querySelectorAll("#token-stack-by .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.stack === state.tokenStackBy);
+  });
 
   const TOK_COMPONENT_COLORS = {
     "缓存读": "#0284c7",
@@ -891,120 +882,125 @@ function renderOverview(rows, bounds) {
   };
   const TOK_COMPONENT_ORDER = ["未缓存输入", "缓存写", "输出 (含思考)", "缓存读"];
 
-  for (const r of rows) {
-    const tKey = useHourly && r[1] === 1 ? toShanghaiHourKey(r[0]) : toShanghaiDateStr(r[0]);
-    if (!bucketMap.has(tKey)) bucketMap.set(tKey, new Map());
-    const m = bucketMap.get(tKey);
+  function buildTrendPayload(metric, stackBy) {
+    const bucketMap = new Map();
+    const seriesTotals = new Map();
 
-    if (state.trendStackBy === "toktype") {
-      const parts = [
-        ["未缓存输入", r[13] || 0],
-        ["缓存读", r[14] || 0],
-        ["缓存写", r[15] || 0],
-        ["输出 (含思考)", r[16] || 0],
-      ];
-      for (const [pk, pv] of parts) {
-        if (pv > 0) {
-          m.set(pk, (m.get(pk) || 0) + pv);
-          seriesTotals.set(pk, (seriesTotals.get(pk) || 0) + pv);
+    for (const r of rows) {
+      const tKey = useHourly && r[1] === 1 ? toShanghaiHourKey(r[0]) : toShanghaiDateStr(r[0]);
+      if (!bucketMap.has(tKey)) bucketMap.set(tKey, new Map());
+      const m = bucketMap.get(tKey);
+
+      if (metric === "tokens" && stackBy === "toktype") {
+        const parts = [
+          ["未缓存输入", r[13] || 0],
+          ["缓存读", r[14] || 0],
+          ["缓存写", r[15] || 0],
+          ["输出 (含思考)", r[16] || 0],
+        ];
+        for (const [pk, pv] of parts) {
+          if (pv > 0) {
+            m.set(pk, (m.get(pk) || 0) + pv);
+            seriesTotals.set(pk, (seriesTotals.get(pk) || 0) + pv);
+          }
         }
+        continue;
       }
-      continue;
+
+      let sKey = "";
+      if (stackBy === "vendor") sKey = vendors[r[2]] || "unknown";
+      else if (stackBy === "account") sKey = accounts[r[3]] || "unknown";
+      else if (stackBy === "model") sKey = models[r[6]] || "unknown";
+      else sKey = r[8] === 1 ? "子 Agent" : "主 Agent";
+
+      const val =
+        metric === "tokens"
+          ? (r[13] || 0) + (r[14] || 0) + (r[15] || 0) + (r[16] || 0)
+          : Number(r[17]) || 0;
+      m.set(sKey, (m.get(sKey) || 0) + val);
+      seriesTotals.set(sKey, (seriesTotals.get(sKey) || 0) + val);
     }
 
-    let sKey = "";
-    if (state.trendStackBy === "vendor") sKey = vendors[r[2]] || "unknown";
-    else if (state.trendStackBy === "account") sKey = accounts[r[3]] || "unknown";
-    else if (state.trendStackBy === "model") sKey = models[r[6]] || "unknown";
-    else sKey = r[8] === 1 ? "子 Agent" : "主 Agent";
+    const timeKeys = Array.from(bucketMap.keys()).sort();
+    let sortedSeriesKeys;
+    if (metric === "tokens" && stackBy === "toktype") {
+      sortedSeriesKeys = TOK_COMPONENT_ORDER.filter((k) => (seriesTotals.get(k) || 0) > 0);
+    } else {
+      sortedSeriesKeys = Array.from(seriesTotals.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([k]) => k);
+    }
 
-    const val =
-      effectiveMetric === "tokens"
-        ? (r[13] || 0) + (r[14] || 0) + (r[15] || 0) + (r[16] || 0)
-        : Number(r[17]) || 0;
-    m.set(sKey, (m.get(sKey) || 0) + val);
-    seriesTotals.set(sKey, (seriesTotals.get(sKey) || 0) + val);
-  }
+    let finalSeriesKeys = sortedSeriesKeys;
+    let mergedOther = false;
+    if (stackBy === "model" && sortedSeriesKeys.length > 8) {
+      finalSeriesKeys = sortedSeriesKeys.slice(0, 8);
+      mergedOther = true;
+    }
 
-  const timeKeys = Array.from(bucketMap.keys()).sort();
-  let sortedSeriesKeys;
-  if (state.trendStackBy === "toktype") {
-    sortedSeriesKeys = TOK_COMPONENT_ORDER.filter((k) => (seriesTotals.get(k) || 0) > 0);
-  } else {
-    sortedSeriesKeys = Array.from(seriesTotals.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([k]) => k);
-  }
+    if (stackBy === "model") {
+      finalSeriesKeys = [...finalSeriesKeys].sort((a, b) => {
+        const va = modelVisualFor(a);
+        const vb = modelVisualFor(b);
+        if (va.order !== vb.order) return va.order - vb.order;
+        return (seriesTotals.get(b) || 0) - (seriesTotals.get(a) || 0);
+      });
+    }
 
-  // If stacking by model and there are > 8 models, group tail into "其他模型"
-  let finalSeriesKeys = sortedSeriesKeys;
-  let mergedOther = false;
-  if (state.trendStackBy === "model" && sortedSeriesKeys.length > 8) {
-    finalSeriesKeys = sortedSeriesKeys.slice(0, 8);
-    mergedOther = true;
-  }
+    const fmtPoint = (v) => (metric === "tokens" ? Math.round(v) : Number(v.toFixed(4)));
 
-  // When stacking by model, order legend & stacks from most expensive (red) -> cheapest (green)
-  if (state.trendStackBy === "model") {
-    finalSeriesKeys = [...finalSeriesKeys].sort((a, b) => {
-      const va = modelVisualFor(a);
-      const vb = modelVisualFor(b);
-      if (va.order !== vb.order) return va.order - vb.order;
-      return (seriesTotals.get(b) || 0) - (seriesTotals.get(a) || 0);
+    const series = finalSeriesKeys.map((sk) => {
+      if (metric === "tokens" && stackBy === "toktype") {
+        return {
+          key: sk,
+          name: sk,
+          color: TOK_COMPONENT_COLORS[sk],
+          data: timeKeys.map((tk) => fmtPoint(bucketMap.get(tk)?.get(sk) || 0)),
+        };
+      }
+      if (stackBy === "model") {
+        const vis = modelVisualFor(sk);
+        return {
+          key: sk,
+          name: sk,
+          color: vis.color,
+          decal: vis.decal,
+          data: timeKeys.map((tk) => fmtPoint(bucketMap.get(tk)?.get(sk) || 0)),
+        };
+      }
+      return {
+        key: sk,
+        name: stackBy === "vendor" ? VENDOR_LABELS[sk] || sk : sk,
+        color: sk === "子 Agent" ? "#4f46e5" : sk === "主 Agent" ? "#0284c7" : undefined,
+        data: timeKeys.map((tk) => fmtPoint(bucketMap.get(tk)?.get(sk) || 0)),
+      };
     });
-  }
 
-  const fmtPoint = (v) => (effectiveMetric === "tokens" ? Math.round(v) : Number(v.toFixed(4)));
+    if (mergedOther) {
+      const keep = new Set(finalSeriesKeys);
+      series.push({
+        key: "__other__",
+        name: "其他模型",
+        color: "#94a3b8",
+        data: timeKeys.map((tk) => {
+          let sum = 0;
+          for (const [k, v] of bucketMap.get(tk).entries()) {
+            if (!keep.has(k)) sum += v;
+          }
+          return fmtPoint(sum);
+        }),
+      });
+    }
 
-  const trendSeries = finalSeriesKeys.map((sk) => {
-    if (state.trendStackBy === "toktype") {
-      return {
-        key: sk,
-        name: sk,
-        color: TOK_COMPONENT_COLORS[sk],
-        data: timeKeys.map((tk) => fmtPoint(bucketMap.get(tk)?.get(sk) || 0)),
-      };
-    }
-    if (state.trendStackBy === "model") {
-      const vis = modelVisualFor(sk);
-      return {
-        key: sk,
-        name: sk,
-        color: vis.color,
-        decal: vis.decal,
-        data: timeKeys.map((tk) => fmtPoint(bucketMap.get(tk)?.get(sk) || 0)),
-      };
-    }
     return {
-      key: sk,
-      name: state.trendStackBy === "vendor" ? VENDOR_LABELS[sk] || sk : sk,
-      color: sk === "子 Agent" ? "#4f46e5" : sk === "主 Agent" ? "#0284c7" : undefined,
-      data: timeKeys.map((tk) => fmtPoint(bucketMap.get(tk)?.get(sk) || 0)),
+      labels: timeKeys.map((k) => k.slice(5)),
+      series,
+      metric,
     };
-  });
-
-  if (mergedOther) {
-    const keep = new Set(finalSeriesKeys);
-    trendSeries.push({
-      key: "__other__",
-      name: "其他模型",
-      color: "#94a3b8",
-      data: timeKeys.map((tk) => {
-        let sum = 0;
-        for (const [k, v] of bucketMap.get(tk).entries()) {
-          if (!keep.has(k)) sum += v;
-        }
-        return fmtPoint(sum);
-      }),
-    });
   }
 
-  const displayLabels = useHourly ? timeKeys.map((k) => k.slice(5)) : timeKeys.map((k) => k.slice(5));
-  renderCostTrendChart(document.getElementById("chart-cost-trend"), {
-    labels: displayLabels,
-    series: trendSeries,
-    metric: effectiveMetric,
-  });
+  renderCostTrendChart(document.getElementById("chart-cost-trend"), buildTrendPayload("cost", state.trendStackBy));
+  renderCostTrendChart(document.getElementById("chart-token-trend"), buildTrendPayload("tokens", state.tokenStackBy));
 
   // Sync active (vendor, account) pairs for strict project/host filtering on quota & calibration sections
   const activePairs = computeActiveVendorAccounts(rows);
@@ -2135,26 +2131,20 @@ function initEvents() {
     bktPanel.classList.add("hidden");
   });
 
-  // Trend metric toggle (cost | tokens)
-  document.getElementById("trend-metric-toggle").addEventListener("click", (e) => {
-    const btn = e.target.closest(".seg-btn");
-    if (!btn) return;
-    state.trendMetric = btn.dataset.metric || "cost";
-    if (state.trendMetric === "cost" && state.trendStackBy === "toktype") {
-      state.trendStackBy = "vendor";
-    }
-    const { rows, bounds } = filterCubeRows();
-    renderOverview(rows, bounds);
-  });
-
-  // Trend stack selector
+  // Cost trend stack selector
   document.getElementById("trend-stack-by").addEventListener("click", (e) => {
     const btn = e.target.closest(".seg-btn");
     if (!btn) return;
     state.trendStackBy = btn.dataset.stack;
-    if (state.trendStackBy === "toktype") {
-      state.trendMetric = "tokens";
-    }
+    const { rows, bounds } = filterCubeRows();
+    renderOverview(rows, bounds);
+  });
+
+  // Token trend stack selector
+  document.getElementById("token-stack-by").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    state.tokenStackBy = btn.dataset.stack;
     const { rows, bounds } = filterCubeRows();
     renderOverview(rows, bounds);
   });
