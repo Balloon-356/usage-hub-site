@@ -10,6 +10,9 @@ import {
 
 const RAW_DATA_URL = "https://raw.githubusercontent.com/Balloon-356/usage-hub-site/data/data.json";
 const API_DATA_URL = "https://api.github.com/repos/Balloon-356/usage-hub-site/contents/data.json?ref=data";
+const JSDELIVR_DATA_URL = "https://cdn.jsdelivr.net/gh/Balloon-356/usage-hub-site@data/data.json";
+const FASTLY_JSDELIVR_DATA_URL = "https://fastly.jsdelivr.net/gh/Balloon-356/usage-hub-site@data/data.json";
+const CACHE_STORAGE_KEY = "usage_hub_public_data_v1";
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 
 const VENDOR_LABELS = {
@@ -50,6 +53,9 @@ const PRICE_STATUS_MAP = {
 const state = {
   data: null,
   activeTab: "overview",
+  dirtyTabs: new Set(["overview", "models", "subagents", "projects"]),
+  lastFiltered: null,
+  isLoading: false,
   trendStackBy: "vendor", // vendor | account | model | subagent
   tokenStackBy: "vendor", // vendor | account | model | subagent | toktype
   calWindow: "7d",
@@ -125,54 +131,43 @@ function fmtPct(p, digits = 1) {
 
 function fmtShanghaiDateTime(tsSec, withSeconds = false) {
   if (!tsSec) return "—";
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    ...(withSeconds ? { second: "2-digit" } : {}),
-    hour12: false,
-  }).format(new Date(tsSec * 1000));
+  const d = new Date((tsSec + 28800) * 1000);
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const da = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  if (!withSeconds) return `${y}/${mo}/${da} ${hh}:${mi}`;
+  const ss = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${y}/${mo}/${da} ${hh}:${mi}:${ss}`;
 }
 
 function fmtShanghaiShort(tsSec) {
   if (!tsSec) return "—";
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(tsSec * 1000));
+  const d = new Date((tsSec + 28800) * 1000);
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const da = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${mo}/${da} ${hh}:${mi}`;
 }
 
 function toShanghaiDateStr(tsSec) {
-  // Returns YYYY-MM-DD in Asia/Shanghai (UTC+8)
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(tsSec * 1000));
-  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  return `${map.year}-${map.month}-${map.day}`;
+  // Returns YYYY-MM-DD in Asia/Shanghai (UTC+8, no DST)
+  const d = new Date((tsSec + 28800) * 1000);
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const da = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${mo}-${da}`;
 }
 
 function toShanghaiHourKey(tsSec) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date(tsSec * 1000));
-  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  const hh = map.hour === "24" ? "00" : map.hour;
-  return `${map.year}-${map.month}-${map.day} ${hh}:00`;
+  const d = new Date((tsSec + 28800) * 1000);
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const da = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  return `${y}-${mo}-${da} ${hh}:00`;
 }
 
 function shanghaiDateStartSec(dateStr) {
@@ -239,50 +234,137 @@ function isLocalPreview() {
   return h === "localhost" || h === "127.0.0.1" || h === "::1" || window.location.protocol === "file:";
 }
 
+function readCachedData() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.cube)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedData(json) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(json));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8500) {
+  const hasAbort = typeof AbortController !== "undefined";
+  const controller = hasAbort ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const resp = await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    return await resp.json();
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error(`请求超时 (>${Math.round(timeoutMs / 1000)}s)`);
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function fetchJsonData(forceDirect = false) {
   const local = isLocalPreview();
   const sourceBadge = document.getElementById("source-badge");
 
   if (local) {
     const url = forceDirect ? `./data.json?t=${Date.now()}` : "./data.json";
-    const resp = await fetch(url, { cache: "no-store" });
-    if (!resp.ok) throw new Error(`本地 ./data.json 请求失败 (HTTP ${resp.status})`);
-    const json = await resp.json();
+    const json = await fetchJsonWithTimeout(url, { cache: "no-store" }, 8000);
     sourceBadge.textContent = "数据源: 本地预览";
     sourceBadge.className = "pill pill-accent";
     return json;
   }
 
-  if (forceDirect) {
+  const tsBust = Date.now();
+  const candidates = forceDirect
+    ? [
+        {
+          name: "GitHub API 直连",
+          cls: "pill pill-ok",
+          url: `${API_DATA_URL}&_=${tsBust}`,
+          opts: { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" },
+          timeout: 6500,
+        },
+        {
+          name: "GitHub Raw",
+          cls: "pill pill-muted",
+          url: `${RAW_DATA_URL}?t=${tsBust}`,
+          opts: { cache: "no-store" },
+          timeout: 8500,
+        },
+        {
+          name: "jsDelivr 备源",
+          cls: "pill pill-warn",
+          url: JSDELIVR_DATA_URL,
+          opts: { cache: "default" },
+          timeout: 8000,
+        },
+        {
+          name: "Fastly jsDelivr 备源",
+          cls: "pill pill-warn",
+          url: FASTLY_JSDELIVR_DATA_URL,
+          opts: { cache: "default" },
+          timeout: 8000,
+        },
+      ]
+    : [
+        {
+          name: "GitHub Raw",
+          cls: "pill pill-muted",
+          url: RAW_DATA_URL,
+          opts: { cache: "default" },
+          timeout: 8000,
+        },
+        {
+          name: "GitHub API 直连",
+          cls: "pill pill-ok",
+          url: API_DATA_URL,
+          opts: { headers: { Accept: "application/vnd.github.raw" }, cache: "default" },
+          timeout: 7000,
+        },
+        {
+          name: "jsDelivr 备源",
+          cls: "pill pill-warn",
+          url: JSDELIVR_DATA_URL,
+          opts: { cache: "default" },
+          timeout: 8000,
+        },
+        {
+          name: "Fastly jsDelivr 备源",
+          cls: "pill pill-warn",
+          url: FASTLY_JSDELIVR_DATA_URL,
+          opts: { cache: "default" },
+          timeout: 8000,
+        },
+      ];
+
+  const errs = [];
+  for (const c of candidates) {
     try {
-      const apiUrl = `${API_DATA_URL}&_=${Date.now()}`;
-      const resp = await fetch(apiUrl, {
-        headers: { Accept: "application/vnd.github.raw" },
-        cache: "no-store",
-      });
-      if (resp.status === 403 || resp.status === 429) {
-        throw new Error(`RATE_LIMIT_${resp.status}`);
-      }
-      if (!resp.ok) {
-        throw new Error(`HTTP_${resp.status}`);
-      }
-      const json = await resp.json();
-      sourceBadge.textContent = "数据源: GitHub API 直连";
-      sourceBadge.className = "pill pill-ok";
+      const json = await fetchJsonWithTimeout(c.url, c.opts, c.timeout);
+      sourceBadge.textContent = `数据源: ${c.name}`;
+      sourceBadge.className = c.cls;
       return json;
     } catch (err) {
-      // Fall back to raw.githubusercontent.com on 403/429 or transient API failure
-      console.warn("GitHub API fetch failed, falling back to raw.githubusercontent.com:", err);
+      errs.push(`${c.name}: ${err?.message || err}`);
+      console.warn(`Data source failed [${c.name}]:`, err);
     }
   }
 
-  const rawUrl = forceDirect ? `${RAW_DATA_URL}?t=${Date.now()}` : RAW_DATA_URL;
-  const resp = await fetch(rawUrl, { cache: forceDirect ? "no-store" : "default" });
-  if (!resp.ok) throw new Error(`远端 data.json 加载失败 (HTTP ${resp.status})`);
-  const json = await resp.json();
-  sourceBadge.textContent = "数据源: GitHub Raw";
-  sourceBadge.className = "pill pill-muted";
-  return json;
+  throw new Error(`所有远端数据源均拉取失败 (${errs.join("；")})`);
 }
 
 function showBanner(msg, type = "error") {
@@ -322,20 +404,40 @@ function updateHeaderFreshness(data) {
 }
 
 async function loadData(forceDirect = false) {
+  if (state.isLoading) return;
+  state.isLoading = true;
   const btn = document.getElementById("btn-refresh");
   btn.disabled = true;
   btn.classList.add("spinning");
+
+  // Instant first paint from localStorage cache while fresh fetch runs in background
+  if (!state.data && !isLocalPreview()) {
+    const cached = readCachedData();
+    if (cached) {
+      const sourceBadge = document.getElementById("source-badge");
+      sourceBadge.textContent = "数据源: 本地缓存（后台更新中）";
+      sourceBadge.className = "pill pill-muted";
+      onDataLoaded(cached);
+    }
+  }
+
   try {
     const json = await fetchJsonData(forceDirect);
+    if (!isLocalPreview()) writeCachedData(json);
     onDataLoaded(json);
     showBanner(null);
   } catch (err) {
     console.error(err);
-    showBanner(`数据加载失败: ${err.message}。若是本地预览，请先运行聚合导出生成 data.json，或检查网络。`, "error");
-    const badge = document.getElementById("freshness-badge");
-    badge.textContent = "加载失败";
-    badge.className = "pill pill-danger";
+    if (state.data) {
+      showBanner(`远端更新失败（${err.message}），当前继续展示已加载/缓存的数据；可稍后点击「立即刷新」重试。`, "warn");
+    } else {
+      showBanner(`数据加载失败: ${err.message}。请检查网络后点击「立即刷新」重试。`, "error");
+      const badge = document.getElementById("freshness-badge");
+      badge.textContent = "加载失败";
+      badge.className = "pill pill-danger";
+    }
   } finally {
+    state.isLoading = false;
     btn.disabled = false;
     btn.classList.remove("spinning");
   }
@@ -795,9 +897,23 @@ function renderBucketDropdownOptions(availableKeys) {
 
 // ==================== Master Render Dispatcher ====================
 
+function renderActiveTab() {
+  if (!state.data || !state.lastFiltered) return;
+  const tab = state.activeTab;
+  if (!state.dirtyTabs.has(tab)) return;
+  const { rows, bounds } = state.lastFiltered;
+  state.dirtyTabs.delete(tab);
+  if (tab === "overview") renderOverview(rows, bounds);
+  else if (tab === "models") renderModelLedger(rows);
+  else if (tab === "subagents") renderSubagentView(rows);
+  else if (tab === "projects") renderProjectsAndSessionsView(rows);
+}
+
 function renderAll() {
   if (!state.data) return;
-  const { rows, bounds } = filterCubeRows();
+  const filtered = filterCubeRows();
+  state.lastFiltered = filtered;
+  const { rows } = filtered;
 
   // Update summary pill in filter bar
   let totalReqs = 0;
@@ -809,10 +925,8 @@ function renderAll() {
   document.getElementById("filter-summary").textContent =
     `匹配 ${fmtInt(rows.length)} 桶 · ${fmtInt(totalReqs)} 次调用 · ${fmtUsd(totalCost)}`;
 
-  renderOverview(rows, bounds);
-  renderModelLedger(rows);
-  renderSubagentView(rows);
-  renderProjectsAndSessionsView(rows);
+  state.dirtyTabs = new Set(["overview", "models", "subagents", "projects"]);
+  renderActiveTab();
 }
 
 // ==================== TAB 1: OVERVIEW ====================
@@ -2005,6 +2119,7 @@ function initEvents() {
     state.activeTab = tab;
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".view-panel").forEach((p) => p.classList.toggle("active", p.dataset.tabPanel === tab));
+    renderActiveTab();
     requestAnimationFrame(() => resizeAllCharts());
   });
 

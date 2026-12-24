@@ -201,11 +201,12 @@ function fmtTokensAxis(val) {
 }
 
 function fmtShanghai(tsSec, withDate = true) {
-  const d = new Date(tsSec * 1000);
-  const opts = withDate
-    ? { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }
-    : { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false };
-  return new Intl.DateTimeFormat("zh-CN", opts).format(d);
+  const d = new Date((tsSec + 28800) * 1000);
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const da = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return withDate ? `${mo}/${da} ${hh}:${mi}` : `${hh}:${mi}`;
 }
 
 function ensureChart(container) {
@@ -223,11 +224,16 @@ function ensureChart(container) {
     chartInstances.set(container, inst);
 
     if (!chartObservers.has(container) && typeof ResizeObserver !== "undefined") {
+      let rafId = 0;
       const ro = new ResizeObserver(() => {
-        const cur = chartInstances.get(container);
-        if (cur && !cur.isDisposed() && container.offsetWidth > 0) {
-          cur.resize();
-        }
+        if (rafId) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          const cur = chartInstances.get(container);
+          if (cur && !cur.isDisposed() && container.offsetWidth > 0) {
+            cur.resize();
+          }
+        });
       });
       ro.observe(container);
       chartObservers.set(container, ro);
@@ -272,7 +278,7 @@ export function renderCostTrendChart(container, payload) {
 
   const option = {
     backgroundColor: "transparent",
-    animationDuration: 260,
+    animationDuration: 140,
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
@@ -358,9 +364,12 @@ export function renderQuotaHistoryChart(container, seriesItems) {
   const chart = ensureChart(container);
   if (!chart) return;
 
+  const totalPts = seriesItems.reduce((acc, it) => acc + (it.points?.length || 0), 0);
+
   const option = {
     backgroundColor: "transparent",
-    animationDuration: 260,
+    animation: totalPts <= 400,
+    animationDuration: 140,
     tooltip: {
       trigger: "axis",
       ...LIGHT_TOOLTIP_STYLE,
@@ -417,6 +426,7 @@ export function renderQuotaHistoryChart(container, seriesItems) {
     series: seriesItems.map((item, idx) => ({
       name: item.label,
       type: "line",
+      sampling: item.points.length > 300 ? "lttb" : undefined,
       showSymbol: item.points.length <= 20,
       symbolSize: 5,
       lineStyle: { width: 2.2 },
@@ -444,7 +454,7 @@ export function renderSubagentCompareChart(container, rows) {
 
   const option = {
     backgroundColor: "transparent",
-    animationDuration: 260,
+    animationDuration: 140,
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
@@ -540,7 +550,7 @@ export function renderSubagentPieChart(container, modelRows) {
 
   const option = {
     backgroundColor: "transparent",
-    animationDuration: 260,
+    animationDuration: 140,
     tooltip: {
       trigger: "item",
       ...LIGHT_TOOLTIP_STYLE,
@@ -584,7 +594,7 @@ export function renderSubagentAvgChart(container, modelRows) {
 
   const option = {
     backgroundColor: "transparent",
-    animationDuration: 260,
+    animationDuration: 140,
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
