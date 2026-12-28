@@ -1321,10 +1321,10 @@ function renderQuotaCards(activePairs = null) {
   const container = document.getElementById("quota-cards");
   const latest = state.data?.quotas?.latest || [];
 
-  const filtered = latest.filter((q) => matchesQuotaEntity(q.vendor, q.account, activePairs));
+  const filtered = latest.filter((q) => matchesQuotaEntity(q.vendor, q.account, activePairs, q.auth_mode || ""));
 
   if (filtered.length === 0) {
-    container.innerHTML = `<div class="empty-state-box">当前厂商/账号筛选下暂无实时额度快照。</div>`;
+    container.innerHTML = `<div class="empty-state-box">当前筛选条件下暂无实时额度快照（API Key / 网关按量模式无订阅百分比额度）。</div>`;
     return;
   }
 
@@ -1341,6 +1341,8 @@ function renderQuotaCards(activePairs = null) {
     const first = items[0];
     const newestTs = Math.max(...items.map((x) => x.ts || 0));
     const provText = PROVENANCE_LABELS[first.provenance] || first.provenance || "未知来源";
+    const am = first.auth_mode || inferAuthMode(first.account);
+    const amHtml = `<span class="pill ${am === "gateway" ? "pill-custom" : "pill-muted"}">${escHtml(AUTH_MODE_SHORT[am] || am)}</span>`;
     const planHtml = first.plan_type ? `<span class="pill pill-muted">${escHtml(first.plan_type)}</span>` : "";
 
     // Sort buckets: 5h first, then weekly, then budget
@@ -1390,6 +1392,7 @@ function renderQuotaCards(activePairs = null) {
           <div class="quota-card-id">
             ${vendorBadgeHtml(first.vendor)}
             <span class="quota-account">${escHtml(first.account)}</span>
+            ${amHtml}
             ${planHtml}
           </div>
           <div class="quota-card-meta">
@@ -1431,7 +1434,7 @@ function renderCalibrationCards(activePairs = null) {
   const cals = state.data?.calibrations || [];
   const winKey = state.calWindow; // 7d | all
 
-  const filtered = cals.filter((c) => isWeeklyTotalCalibration(c) && matchesQuotaEntity(c.vendor, c.account, activePairs));
+  const filtered = cals.filter((c) => isWeeklyTotalCalibration(c) && matchesQuotaEntity(c.vendor, c.account, activePairs, c.auth_mode || ""));
 
   if (filtered.length === 0) {
     container.innerHTML = `<div class="empty-state-box">当前筛选条件下暂无额度标定与归因数据。</div>`;
