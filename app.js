@@ -939,7 +939,6 @@ function matchesQuotaEntity(vendor, account, activeProjectPairs, authModeHint = 
     const am = authModeHint || Array.from(state.derived.vaAuthModes.get(vaKey) || [])[0] || inferAuthMode(account);
     if (!f.authModes.has(am)) return false;
   }
-  if (!f.includeCustom && state.derived.customOnlyAccounts.has(vaKey)) return false;
 
   if (f.hosts) {
     if (f.hosts.size === 0) return false;
