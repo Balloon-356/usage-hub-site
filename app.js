@@ -12,7 +12,7 @@ const RAW_DATA_URL = "https://raw.githubusercontent.com/Balloon-356/usage-hub-si
 const API_DATA_URL = "https://api.github.com/repos/Balloon-356/usage-hub-site/contents/data.json?ref=data";
 const JSDELIVR_DATA_URL = "https://cdn.jsdelivr.net/gh/Balloon-356/usage-hub-site@data/data.json";
 const FASTLY_JSDELIVR_DATA_URL = "https://fastly.jsdelivr.net/gh/Balloon-356/usage-hub-site@data/data.json";
-const CACHE_STORAGE_KEY = "usage_hub_public_data_v1";
+const CACHE_STORAGE_KEY = "usage_hub_public_data_v2";
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 
 const VENDOR_LABELS = {
@@ -26,6 +26,29 @@ const VENDOR_SHORT = {
   claude: "claude",
   codex: "codex",
 };
+
+const AUTH_MODE_LABELS = {
+  oauth: "订阅账号 (OAuth)",
+  gateway: "中转网关 (Gateway)",
+  api_key: "官方 API Key",
+  custom_provider: "第三方 Provider",
+};
+
+const AUTH_MODE_SHORT = {
+  oauth: "OAuth",
+  gateway: "网关",
+  api_key: "API Key",
+  custom_provider: "第三方",
+};
+
+function inferAuthMode(account, pgroup = "official") {
+  const low = String(account || "").trim().toLowerCase();
+  const pg = String(pgroup || "official").trim().toLowerCase();
+  if (low === "gateway" || low.startsWith("gateway/") || low.startsWith("gateway@")) return "gateway";
+  if (low === "api-key" || low.startsWith("api-key/") || low.startsWith("api-key@")) return "api_key";
+  if (pg.startsWith("custom:") || low === "deepseek") return "custom_provider";
+  return "oauth";
+}
 
 const PROVENANCE_LABELS = {
   official_cli: "官方 CLI",
@@ -78,6 +101,7 @@ const state = {
     customStart: "",
     customEnd: "",
     vendors: new Set(), // empty = all
+    authModes: new Set(), // empty = all
     accounts: new Set(), // empty = all
     projects: new Set(), // empty = all
     hosts: null, // initialized from default_host on first data load
@@ -86,6 +110,8 @@ const state = {
   },
   derived: {
     accountVendors: new Map(),
+    accountAuthModes: new Map(), // account -> Set(authMode)
+    vaAuthModes: new Map(), // "vendor|account" -> Set(authMode)
     heavySet: new Set(),
     bucketWindowType: new Map(),
     customOnlyAccounts: new Set(),
@@ -450,23 +476,46 @@ function onDataLoaded(json) {
   const accounts = dicts.accounts || [];
   const hosts = dicts.hosts || [];
 
-  // Derive account -> vendors, custom-only accounts, host -> accounts, and bucket window types
+  // Derive account -> vendors, authModes, custom-only accounts, host -> accounts, and bucket window types
   const accVendors = new Map();
+  const accAuthModes = new Map();
+  const vaAuthModes = new Map();
   const accHasOfficial = new Set();
   const accHasCustom = new Set();
   const hostAccounts = new Map();
   const pgroups = dicts.provider_groups || [];
-  for (const acc of accounts) accVendors.set(acc, new Set());
+  const authModesDict = dicts.auth_modes || [];
+
+  const registerPairMeta = (v, a, am) => {
+    if (!v || !a) return;
+    if (!accVendors.has(a)) accVendors.set(a, new Set());
+    accVendors.get(a).add(v);
+    if (!accAuthModes.has(a)) accAuthModes.set(a, new Set());
+    accAuthModes.get(a).add(am);
+    const vaKey = `${v}|${a}`;
+    if (!vaAuthModes.has(vaKey)) vaAuthModes.set(vaKey, new Set());
+    vaAuthModes.get(vaKey).add(am);
+  };
+
+  for (const acc of accounts) {
+    accVendors.set(acc, new Set());
+    accAuthModes.set(acc, new Set());
+  }
+  for (const m of json.accounts_meta || []) {
+    if (m.vendor && m.account) {
+      registerPairMeta(m.vendor, m.account, m.auth_mode || inferAuthMode(m.account));
+    }
+  }
   for (const row of json.cube || []) {
     const v = vendors[row[2]];
     const a = accounts[row[3]];
     const h = hosts[row[4]];
     const pg = pgroups[row[9]] || "official";
+    const am = row.length > 18 && authModesDict[row[18]] ? authModesDict[row[18]] : inferAuthMode(a, pg);
     if (a && v) {
-      if (!accVendors.has(a)) accVendors.set(a, new Set());
-      accVendors.get(a).add(v);
+      registerPairMeta(v, a, am);
       const vaKey = `${v}|${a}`;
-      if (String(pg).startsWith("custom:")) accHasCustom.add(vaKey);
+      if (String(pg).startsWith("custom:") || am === "custom_provider") accHasCustom.add(vaKey);
       else accHasOfficial.add(vaKey);
       if (h) {
         if (!hostAccounts.has(h)) hostAccounts.set(h, new Set());
@@ -477,8 +526,7 @@ function onDataLoaded(json) {
   const bucketWindowType = new Map();
   for (const q of json.quotas?.latest || []) {
     if (q.account && q.vendor) {
-      if (!accVendors.has(q.account)) accVendors.set(q.account, new Set());
-      accVendors.get(q.account).add(q.vendor);
+      registerPairMeta(q.vendor, q.account, q.auth_mode || inferAuthMode(q.account));
       const bKey = `${q.vendor}|${q.account}|${q.bucket_id}`;
       bucketWindowType.set(bKey, q.window_type || "");
     }
@@ -488,6 +536,8 @@ function onDataLoaded(json) {
     if (!accHasOfficial.has(vaKey)) customOnly.add(vaKey);
   }
   state.derived.accountVendors = accVendors;
+  state.derived.accountAuthModes = accAuthModes;
+  state.derived.vaAuthModes = vaAuthModes;
   state.derived.heavySet = new Set(json.pricing?.heavy_models || []);
   state.derived.bucketWindowType = bucketWindowType;
   state.derived.customOnlyAccounts = customOnly;
@@ -563,6 +613,7 @@ function filterCubeRows() {
   const hosts = dicts.hosts || [];
   const projects = dicts.projects || [];
   const pgroups = dicts.provider_groups || [];
+  const authModesDict = dicts.auth_modes || [];
 
   const bounds = getTimeBounds();
   const f = state.filters;
@@ -570,6 +621,9 @@ function filterCubeRows() {
   // Precompute index bitmasks/sets for fast inner loop
   const allowVendor = new Set(
     vendors.map((v, i) => (f.vendors.size === 0 || f.vendors.has(v) ? i : -1)).filter((i) => i >= 0)
+  );
+  const allowAuthMode = new Set(
+    authModesDict.map((m, i) => (f.authModes.size === 0 || f.authModes.has(m) ? i : -1)).filter((i) => i >= 0)
   );
   const allowAccount = new Set(
     accounts.map((a, i) => (f.accounts.size === 0 || f.accounts.has(a) ? i : -1)).filter((i) => i >= 0)
@@ -601,6 +655,14 @@ function filterCubeRows() {
     if (subMode === "main" && r[8] !== 0) continue;
     if (subMode === "sub" && r[8] !== 1) continue;
     if (!allowPgroup.has(r[9])) continue;
+    if (f.authModes.size > 0) {
+      if (r.length > 18 && authModesDict.length > 0) {
+        if (!allowAuthMode.has(r[18])) continue;
+      } else {
+        const inferred = inferAuthMode(accounts[r[3]], pgroups[r[9]]);
+        if (!f.authModes.has(inferred)) continue;
+      }
+    }
     rows.push(r);
   }
 
@@ -642,6 +704,10 @@ function filterSessions() {
   return data.sessions.filter((s) => {
     if (s.ts_end < bounds.startTs || s.ts_start > bounds.endTs) return false;
     if (f.vendors.size > 0 && !f.vendors.has(s.vendor)) return false;
+    if (f.authModes.size > 0) {
+      const sam = s.auth_mode || inferAuthMode(s.account);
+      if (!f.authModes.has(sam)) return false;
+    }
     if (f.accounts.size > 0 && !f.accounts.has(s.account)) return false;
     if (f.hosts && !f.hosts.has(s.host)) return false;
     if (f.projects.size > 0 && !f.projects.has(s.project)) return false;
@@ -670,6 +736,7 @@ function getVisibleAccounts() {
   const accounts = dicts.accounts || [];
   const f = state.filters;
   const selectedVendors = f.vendors;
+  const selectedAuthModes = f.authModes;
 
   return accounts.filter((a) => {
     const accVendors = state.derived.accountVendors.get(a);
@@ -681,6 +748,35 @@ function getVisibleAccounts() {
 
     if (selectedVendors.size > 0 && matchingVendors.length === 0) {
       return false;
+    }
+
+    if (selectedAuthModes.size > 0) {
+      let matchedMode = false;
+      const checkVendors = matchingVendors.length > 0 ? matchingVendors : allVendors;
+      for (const v of checkVendors) {
+        const modes = state.derived.vaAuthModes.get(`${v}|${a}`);
+        if (modes) {
+          for (const m of modes) {
+            if (selectedAuthModes.has(m)) {
+              matchedMode = true;
+              break;
+            }
+          }
+        }
+        if (matchedMode) break;
+      }
+      if (!matchedMode && checkVendors.length === 0) {
+        const modes = state.derived.accountAuthModes.get(a);
+        if (modes) {
+          for (const m of modes) {
+            if (selectedAuthModes.has(m)) {
+              matchedMode = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!matchedMode) return false;
     }
 
     if (!f.includeCustom && matchingVendors.length > 0) {
@@ -737,7 +833,23 @@ function renderFilterControls() {
     }),
   ].join("");
 
-  // Accounts (filtered by selected vendors & custom-provider toggle)
+  // Auth Modes (parallel to Vendors & Accounts)
+  const authModeContainer = document.getElementById("auth-mode-chips");
+  if (authModeContainer) {
+    const authModes = (dicts.auth_modes && dicts.auth_modes.length > 0)
+      ? dicts.auth_modes
+      : ["oauth", "gateway", "api_key", "custom_provider"];
+    const allModesActive = f.authModes.size === 0;
+    authModeContainer.innerHTML = [
+      `<button type="button" class="chip ${allModesActive ? "active" : ""}" data-authmode="__ALL__">全部</button>`,
+      ...authModes.map((m) => {
+        const active = f.authModes.has(m);
+        return `<button type="button" class="chip ${active ? "active" : ""}" data-authmode="${escHtml(m)}">${escHtml(AUTH_MODE_LABELS[m] || m)}</button>`;
+      }),
+    ].join("");
+  }
+
+  // Accounts (filtered by selected vendors, auth modes & custom-provider toggle)
   const accContainer = document.getElementById("account-chips");
   const accounts = getVisibleAccounts();
   const allAccountsActive = f.accounts.size === 0;
@@ -827,11 +939,15 @@ function computeActiveVendorAccounts(rows) {
   return active;
 }
 
-function matchesQuotaEntity(vendor, account, activeProjectPairs) {
+function matchesQuotaEntity(vendor, account, activeProjectPairs, authModeHint = "") {
   const f = state.filters;
   if (f.vendors.size > 0 && !f.vendors.has(vendor)) return false;
   if (f.accounts.size > 0 && !f.accounts.has(account)) return false;
   const vaKey = `${vendor}|${account}`;
+  if (f.authModes.size > 0) {
+    const am = authModeHint || Array.from(state.derived.vaAuthModes.get(vaKey) || [])[0] || inferAuthMode(account);
+    if (!f.authModes.has(am)) return false;
+  }
   if (!f.includeCustom && state.derived.customOnlyAccounts.has(vaKey)) return false;
 
   if (f.hosts) {
@@ -2078,6 +2194,7 @@ function resetFilters() {
   state.filters.customStart = "";
   state.filters.customEnd = "";
   state.filters.vendors.clear();
+  state.filters.authModes.clear();
   state.filters.accounts.clear();
   state.filters.projects.clear();
   state.filters.subagentMode = "all";
@@ -2176,6 +2293,22 @@ function initEvents() {
     } else {
       if (state.filters.vendors.has(v)) state.filters.vendors.delete(v);
       else state.filters.vendors.add(v);
+    }
+    pruneSelectedAccounts();
+    renderFilterControls();
+    renderAll();
+  });
+
+  // Auth mode chips
+  document.getElementById("auth-mode-chips")?.addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    const m = chip.dataset.authmode;
+    if (m === "__ALL__") {
+      state.filters.authModes.clear();
+    } else {
+      if (state.filters.authModes.has(m)) state.filters.authModes.delete(m);
+      else state.filters.authModes.add(m);
     }
     pruneSelectedAccounts();
     renderFilterControls();
