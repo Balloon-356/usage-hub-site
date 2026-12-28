@@ -41,6 +41,29 @@ const AUTH_MODE_SHORT = {
   custom_provider: "第三方",
 };
 
+const AUTH_MODE_COLORS = {
+  oauth: "#0284c7",
+  gateway: "#7c3aed",
+  api_key: "#ea580c",
+  custom_provider: "#059669",
+};
+
+function authModeBadgeHtml(authMode) {
+  const am = authMode || "oauth";
+  const cls = am === "gateway" ? "pill-custom" : am === "api_key" ? "pill-warn" : am === "custom_provider" ? "pill-accent" : "pill-muted";
+  return `<span class="pill ${cls}">${escHtml(AUTH_MODE_SHORT[am] || am)}</span>`;
+}
+
+function quotaWeightsBadgeHtml(weights) {
+  if (!weights || typeof weights !== "object") return "";
+  const entries = Object.entries(weights).filter(([, v]) => Number(v) > 0 && Math.abs(Number(v) - 1) > 1e-6);
+  if (entries.length === 0) return "";
+  const desc = entries.map(([m, w]) => `${m} ${Number(w)}×`).join(", ");
+  const hasCarbon = entries.some(([m]) => m.includes("carbon"));
+  const shortText = hasCarbon ? `Carbon ${Number(entries[0][1])}× 权重` : `含模型加权`;
+  return `<span class="pill pill-accent" title="额度校准加权规则: ${escHtml(desc)}">${escHtml(shortText)}</span>`;
+}
+
 function inferAuthMode(account, pgroup = "official") {
   const low = String(account || "").trim().toLowerCase();
   const pg = String(pgroup || "official").trim().toLowerCase();
@@ -106,7 +129,6 @@ const state = {
     projects: new Set(), // empty = all
     hosts: null, // initialized from default_host on first data load
     subagentMode: "all", // all | main | sub
-    includeCustom: true,
   },
   derived: {
     accountVendors: new Map(),
@@ -114,7 +136,6 @@ const state = {
     vaAuthModes: new Map(), // "vendor|account" -> Set(authMode)
     heavySet: new Set(),
     bucketWindowType: new Map(),
-    customOnlyAccounts: new Set(),
     hostAccounts: new Map(), // host -> Set("vendor|account")
   },
 };
@@ -476,12 +497,10 @@ function onDataLoaded(json) {
   const accounts = dicts.accounts || [];
   const hosts = dicts.hosts || [];
 
-  // Derive account -> vendors, authModes, custom-only accounts, host -> accounts, and bucket window types
+  // Derive account -> vendors, authModes, host -> accounts, and bucket window types
   const accVendors = new Map();
   const accAuthModes = new Map();
   const vaAuthModes = new Map();
-  const accHasOfficial = new Set();
-  const accHasCustom = new Set();
   const hostAccounts = new Map();
   const pgroups = dicts.provider_groups || [];
   const authModesDict = dicts.auth_modes || [];
@@ -515,8 +534,6 @@ function onDataLoaded(json) {
     if (a && v) {
       registerPairMeta(v, a, am);
       const vaKey = `${v}|${a}`;
-      if (String(pg).startsWith("custom:") || am === "custom_provider") accHasCustom.add(vaKey);
-      else accHasOfficial.add(vaKey);
       if (h) {
         if (!hostAccounts.has(h)) hostAccounts.set(h, new Set());
         hostAccounts.get(h).add(vaKey);
@@ -531,16 +548,11 @@ function onDataLoaded(json) {
       bucketWindowType.set(bKey, q.window_type || "");
     }
   }
-  const customOnly = new Set();
-  for (const vaKey of accHasCustom) {
-    if (!accHasOfficial.has(vaKey)) customOnly.add(vaKey);
-  }
   state.derived.accountVendors = accVendors;
   state.derived.accountAuthModes = accAuthModes;
   state.derived.vaAuthModes = vaAuthModes;
   state.derived.heavySet = new Set(json.pricing?.heavy_models || []);
   state.derived.bucketWindowType = bucketWindowType;
-  state.derived.customOnlyAccounts = customOnly;
   state.derived.hostAccounts = hostAccounts;
 
   // Initialize default hosts filter once on load
@@ -634,11 +646,6 @@ function filterCubeRows() {
   const allowProject = new Set(
     projects.map((p, i) => (f.projects.size === 0 || f.projects.has(p) ? i : -1)).filter((i) => i >= 0)
   );
-  const allowPgroup = new Set(
-    pgroups
-      .map((pg, i) => (f.includeCustom || pg === "official" || !String(pg).startsWith("custom:") ? i : -1))
-      .filter((i) => i >= 0)
-  );
 
   const subMode = f.subagentMode; // all | main | sub
   const rows = [];
@@ -654,7 +661,6 @@ function filterCubeRows() {
     if (!allowProject.has(r[5])) continue;
     if (subMode === "main" && r[8] !== 0) continue;
     if (subMode === "sub" && r[8] !== 1) continue;
-    if (!allowPgroup.has(r[9])) continue;
     if (f.authModes.size > 0) {
       if (r.length > 18 && authModesDict.length > 0) {
         if (!allowAuthMode.has(r[18])) continue;
@@ -715,11 +721,6 @@ function filterSessions() {
     if (f.subagentMode === "sub" && (s.req_sub || 0) <= 0) return false;
     if (f.subagentMode === "main" && (s.req_total || 0) - (s.req_sub || 0) <= 0) return false;
 
-    if (!f.includeCustom) {
-      const hasOfficial = (s.models || []).some((m) => !isCustomProvider(lookupPriceSpec(m.model, pModels)?.provider_group));
-      if (!hasOfficial) return false;
-    }
-
     if (q) {
       const sidMatch = String(s.sid || "").toLowerCase().includes(q);
       const projMatch = String(s.project || "").toLowerCase().includes(q);
@@ -779,13 +780,6 @@ function getVisibleAccounts() {
       if (!matchedMode) return false;
     }
 
-    if (!f.includeCustom && matchingVendors.length > 0) {
-      const allCustomOnly = matchingVendors.every((v) =>
-        state.derived.customOnlyAccounts.has(`${v}|${a}`),
-      );
-      if (allCustomOnly) return false;
-    }
-
     return true;
   });
 }
@@ -817,9 +811,6 @@ function renderFilterControls() {
   document.querySelectorAll("#subagent-mode .seg-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === f.subagentMode);
   });
-
-  // Custom provider toggle
-  document.getElementById("toggle-custom").checked = f.includeCustom;
 
   // Vendors
   const vendorContainer = document.getElementById("vendor-chips");
@@ -1054,6 +1045,8 @@ function renderOverview(rows, bounds) {
   const vendors = dicts.vendors || [];
   const accounts = dicts.accounts || [];
   const models = dicts.models || [];
+  const pgroups = dicts.provider_groups || [];
+  const authModesDict = dicts.auth_modes || [];
 
   // Aggregate KPI totals
   let costTotal = 0;
@@ -1182,7 +1175,9 @@ function renderOverview(rows, bounds) {
 
       let sKey = "";
       if (stackBy === "vendor") sKey = vendors[r[2]] || "unknown";
-      else if (stackBy === "account") sKey = accounts[r[3]] || "unknown";
+      else if (stackBy === "auth_mode") {
+        sKey = r.length > 18 && authModesDict[r[18]] ? authModesDict[r[18]] : inferAuthMode(accounts[r[3]], pgroups[r[9]]);
+      } else if (stackBy === "account") sKey = accounts[r[3]] || "unknown";
       else if (stackBy === "model") sKey = models[r[6]] || "unknown";
       else sKey = r[8] === 1 ? "子 Agent" : "主 Agent";
 
@@ -1243,8 +1238,20 @@ function renderOverview(rows, bounds) {
       }
       return {
         key: sk,
-        name: stackBy === "vendor" ? VENDOR_LABELS[sk] || sk : sk,
-        color: sk === "子 Agent" ? "#4f46e5" : sk === "主 Agent" ? "#0284c7" : undefined,
+        name:
+          stackBy === "vendor"
+            ? VENDOR_LABELS[sk] || sk
+            : stackBy === "auth_mode"
+              ? AUTH_MODE_LABELS[sk] || sk
+              : sk,
+        color:
+          stackBy === "auth_mode"
+            ? AUTH_MODE_COLORS[sk]
+            : sk === "子 Agent"
+              ? "#4f46e5"
+              : sk === "主 Agent"
+                ? "#0284c7"
+                : undefined,
         data: timeKeys.map((tk) => fmtPoint(bucketMap.get(tk)?.get(sk) || 0)),
       };
     });
@@ -1342,7 +1349,7 @@ function renderQuotaCards(activePairs = null) {
     const newestTs = Math.max(...items.map((x) => x.ts || 0));
     const provText = PROVENANCE_LABELS[first.provenance] || first.provenance || "未知来源";
     const am = first.auth_mode || inferAuthMode(first.account);
-    const amHtml = `<span class="pill ${am === "gateway" ? "pill-custom" : "pill-muted"}">${escHtml(AUTH_MODE_SHORT[am] || am)}</span>`;
+    const amHtml = authModeBadgeHtml(am);
     const planHtml = first.plan_type ? `<span class="pill pill-muted">${escHtml(first.plan_type)}</span>` : "";
 
     // Sort buckets: 5h first, then weekly, then budget
@@ -1444,6 +1451,8 @@ function renderCalibrationCards(activePairs = null) {
   container.innerHTML = filtered
     .map((c) => {
       const st = CAL_STATUS_MAP[c.status] || { text: c.status || "未知", cls: "pill-muted" };
+      const amHtml = authModeBadgeHtml(c.auth_mode || inferAuthMode(c.account));
+      const weightBadge = quotaWeightsBadgeHtml(c.quota_weights);
       const shiftBadge = c.regime_shift
         ? `<span class="pill pill-danger" title="检测到费率/系数变点 (${escHtml(fmtShanghaiDateTime(c.change_point_ts))})">变点切换</span>`
         : "";
@@ -1465,6 +1474,7 @@ function renderCalibrationCards(activePairs = null) {
               <div class="quota-card-id">
                 ${vendorBadgeHtml(c.vendor)}
                 <span class="quota-account">${escHtml(c.account)}</span>
+                ${amHtml}
                 <span class="pill pill-muted">${escHtml(c.bucket_id)}</span>
               </div>
               <div class="quota-card-meta">
@@ -1507,7 +1517,9 @@ function renderCalibrationCards(activePairs = null) {
             <div class="quota-card-id">
               ${vendorBadgeHtml(c.vendor)}
               <span class="quota-account">${escHtml(c.account)}</span>
+              ${amHtml}
               <span class="pill pill-muted">${escHtml(c.bucket_id)}</span>
+              ${weightBadge}
             </div>
             <div class="quota-card-meta">
               <span class="pill ${st.cls}">${escHtml(st.text)}</span>
@@ -2116,7 +2128,7 @@ function renderProjectsAndSessionsView(rows) {
         <td class="mono-text"><strong>${escHtml(s.sid)}</strong></td>
         <td class="mono-text">${fmtShanghaiShort(s.ts_start)} ~ ${fmtShanghaiShort(s.ts_end)}</td>
         <td>${escHtml(s.project || "—")}</td>
-        <td>${vendorBadgeHtml(s.vendor)} <span class="mono-text muted-text">${escHtml(s.account || "")}</span></td>
+        <td>${vendorBadgeHtml(s.vendor)} ${authModeBadgeHtml(s.auth_mode || inferAuthMode(s.account))} <span class="mono-text muted-text">${escHtml(s.account || "")}</span></td>
         <td class="mono-text">${escHtml(s.host || "—")}</td>
         <td class="num">${fmtInt(s.req_total)} <span class="muted-text">/ 子 ${fmtInt(s.req_sub)}</span></td>
         <td class="num">${fmtTokens(s.tok_total)}</td>
@@ -2201,7 +2213,6 @@ function resetFilters() {
   state.filters.accounts.clear();
   state.filters.projects.clear();
   state.filters.subagentMode = "all";
-  state.filters.includeCustom = true;
   state.filters.hosts = hosts.includes(defHost) ? new Set([defHost]) : new Set(hosts);
   state.quotaWindowScope = "total";
   state.deselectedBuckets.clear();
@@ -2271,14 +2282,6 @@ function initEvents() {
     const btn = e.target.closest(".seg-btn");
     if (!btn) return;
     state.filters.subagentMode = btn.dataset.mode;
-    renderFilterControls();
-    renderAll();
-  });
-
-  // Custom provider toggle
-  document.getElementById("toggle-custom").addEventListener("change", (e) => {
-    state.filters.includeCustom = e.target.checked;
-    pruneSelectedAccounts();
     renderFilterControls();
     renderAll();
   });

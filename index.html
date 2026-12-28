@@ -6,7 +6,7 @@
   <title>usage-hub · 三家统一用量与额度监控台</title>
   <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="./styles.css?v=20261228a" />
+  <link rel="stylesheet" href="./styles.css?v=20261228b" />
   <script>
     window.__ECHARTS_FAILED__ = false;
   </script>
@@ -124,14 +124,10 @@
         </div>
 
         <div class="filter-row filter-row-last">
-          <span class="filter-label">其他与操作</span>
+          <span class="filter-label">筛选汇总</span>
           <div class="filter-controls filter-controls-spread">
-            <label class="toggle-check" title="是否包含如 custom:deepseek 等第三方自定义 Provider">
-              <input type="checkbox" id="toggle-custom" checked />
-              <span>包含自定义 Provider</span>
-            </label>
+            <span class="filter-summary mono-text" id="filter-summary">—</span>
             <div class="filter-actions-right">
-              <span class="filter-summary mono-text" id="filter-summary">—</span>
               <button id="btn-reset-filters" class="btn btn-ghost" type="button">重置筛选</button>
             </div>
           </div>
@@ -174,6 +170,7 @@
               <div class="card-header-controls">
                 <div class="seg-group seg-group-sm" id="trend-stack-by" role="group" aria-label="费用堆叠维度">
                   <button type="button" class="seg-btn active" data-stack="vendor">厂商</button>
+                  <button type="button" class="seg-btn" data-stack="auth_mode">登录方式</button>
                   <button type="button" class="seg-btn" data-stack="account">账号</button>
                   <button type="button" class="seg-btn" data-stack="model">模型族</button>
                   <button type="button" class="seg-btn" data-stack="subagent">主/子</button>
@@ -192,6 +189,7 @@
               <div class="card-header-controls">
                 <div class="seg-group seg-group-sm" id="token-stack-by" role="group" aria-label="Token 堆叠维度">
                   <button type="button" class="seg-btn active" data-stack="vendor">厂商</button>
+                  <button type="button" class="seg-btn" data-stack="auth_mode">登录方式</button>
                   <button type="button" class="seg-btn" data-stack="account">账号</button>
                   <button type="button" class="seg-btn" data-stack="model">模型族</button>
                   <button type="button" class="seg-btn" data-stack="subagent">主/子</button>
@@ -410,7 +408,7 @@
                   <th>脱敏会话号</th>
                   <th class="sortable" data-sort="ts_end">时间段 (Asia/Shanghai) <span class="sort-ind"></span></th>
                   <th class="sortable" data-sort="project">项目 <span class="sort-ind"></span></th>
-                  <th>厂商 / 账号</th>
+                  <th>厂商 / 登录方式 / 账号</th>
                   <th>宿主机</th>
                   <th class="sortable num" data-sort="req_total">总调用 / 子调用 <span class="sort-ind"></span></th>
                   <th class="sortable num" data-sort="tok_total">总 Token <span class="sort-ind"></span></th>
@@ -425,6 +423,6 @@
     </main>
   </div>
 
-  <script type="module" src="./app.js?v=20261228a"></script>
+  <script type="module" src="./app.js?v=20261228b"></script>
 </body>
 </html>
